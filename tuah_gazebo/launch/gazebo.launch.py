@@ -14,6 +14,7 @@ def generate_launch_description():
     xacro_file = PathJoinSubstitution([desc, 'urdf', 'tuah.urdf.xacro'])
     world = PathJoinSubstitution([gz, 'worlds', 'umpsa_campus.sdf'])
     bridge_file = PathJoinSubstitution([gz, 'config', 'bridge.yaml'])
+    gui_file = PathJoinSubstitution([gz, 'config', 'gui.config'])  # Gazebo window layout, camera starts at the gate
     rviz_file = PathJoinSubstitution([desc, 'rviz', 'tuah.rviz'])
 
     robot_description = ParameterValue(Command(['xacro ', xacro_file]), value_type=str)
@@ -26,17 +27,17 @@ def generate_launch_description():
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution([FindPackageShare('ros_gz_sim'), 'launch', 'gz_sim.launch.py'])),
-            launch_arguments={'gz_args': ['-r ', world]}.items()),
+            launch_arguments={'gz_args': ['-r ', world, ' --gui-config ', gui_file]}.items()),
 
         # 3. Robot description + TF (same as Phase 2, but on simulation time)
         Node(package='robot_state_publisher', executable='robot_state_publisher',
              parameters=[{'robot_description': robot_description, 'use_sim_time': True}]),
 
-        # 4. Spawn TUAH at the main campus entrance (east gate), on the inbound lane 8 m inside the gate,
-        #    facing into campus. Ground there is at z = -0.23, so spawn 10 cm above it. Yaw -2.74 rad = -157 deg.
+        # 4. Spawn TUAH at the main campus entrance (west gate), on the inbound lane 10 m inside the gate,
+        #    facing into campus. Ground there is at z = -0.10, so spawn 10 cm above it. Yaw 0.393 rad = 23 deg.
         Node(package='ros_gz_sim', executable='create',
              arguments=['-topic', 'robot_description', '-name', 'tuah',
-                        '-x', '153.8', '-y', '-167.8', '-z', '-0.13', '-Y', '-2.74']),
+                        '-x', '-973.2', '-y', '-617.4', '-z', '0.0', '-Y', '0.393']),
 
         # 5. Gazebo <-> ROS bridge
         Node(package='ros_gz_bridge', executable='parameter_bridge',
