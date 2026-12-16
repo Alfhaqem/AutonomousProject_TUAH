@@ -126,4 +126,6 @@
     <origin xyz="0.024 0 1.19"/>
   </joint>
 
+  <xacro:include filename="$(find tuah_description)/urdf/tuah.gazebo.xacro"/>
+
 </robot>
