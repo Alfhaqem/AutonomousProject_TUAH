@@ -7,6 +7,9 @@
   <xacro:property name="wheel_w" value="0.30"/>
   <xacro:property name="track" value="1.36"/>        <!-- left-right wheel centre distance -->
   <xacro:property name="wheelbase" value="1.785"/>   <!-- front-rear wheel centre distance -->
+  <!-- Camera mast -->
+  <xacro:property name="mast_x" value="-0.142"/>
+  <xacro:property name="mast_top" value="1.345"/>
   <!-- Mesh wheel centres sit at y = -0.835 and +0.950, so their midpoint is 0.0575 m off the mesh origin -->
   <xacro:property name="mesh_axle_mid" value="0.0575"/>
   <!-- Mesh front is -Y. +pi/2 turns mesh -Y into robot +X (forward), checked in Gazebo. -->
@@ -106,7 +109,7 @@
   <joint name="lidar_joint" type="fixed">
     <parent link="base_link"/>
     <child link="lidar_link"/>
-    <origin xyz="${body_l/2 - 0.2} 0 ${1.645 - wheel_r + 0.05}"/>
+    <origin xyz="-0.142 0 1.395"/>
   </joint>
 
   <link name="imu_link"/>
@@ -114,6 +117,13 @@
     <parent link="base_link"/>
     <child link="imu_link"/>
     <origin xyz="0 0 0.3"/>
+  </joint>
+
+  <link name="camera_link"/>
+  <joint name="camera_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="camera_link"/>
+    <origin xyz="0.024 0 1.19"/>
   </joint>
 
 </robot>
