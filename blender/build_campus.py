@@ -27,7 +27,7 @@ OVERTURE = os.path.join(HERE, 'overture_buildings.geojson')  # from fetch_overtu
 
 # --- settings you may want to change ---------------------------------------------------------------
 TERRAIN_AMPLITUDE = 0.5   # m. Uneven-terrain bump height (brief Task 5). 0 = flat.
-GRID = 5.0                # m. Terrain mesh spacing (smaller = smoother bumps, heavier mesh).
+GRID = 10.0               # m. Terrain mesh spacing (smaller = smoother bumps, heavier mesh; 5 m ran slowly).
 CROP_MARGIN = 60          # m of ground kept around the university boundary
 ROAD_WIDTH = {'tertiary': 8, 'unclassified': 7, 'residential': 6, 'service': 5,
               'track': 3, 'footway': 2, 'path': 2}
@@ -140,17 +140,34 @@ C = {k: collection(k) for k in ('Ground', 'Roads', 'Buildings', 'Placeholders', 
 bm = bmesh.new()
 nx = int((CROP[2] - CROP[0]) / GRID) + 1
 ny = int((CROP[3] - CROP[1]) / GRID) + 1
-verts = [[bm.verts.new((CROP[0] + i * GRID, CROP[1] + j * GRID, height(CROP[0] + i * GRID, CROP[1] + j * GRID)))
-          for j in range(ny)] for i in range(nx)]
+H = [[height(CROP[0] + i * GRID, CROP[1] + j * GRID) for j in range(ny)] for i in range(nx)]
+verts = [[bm.verts.new((CROP[0] + i * GRID, CROP[1] + j * GRID, H[i][j])) for j in range(ny)] for i in range(nx)]
 for i in range(nx - 1):
     for j in range(ny - 1):
-        f = bm.faces.new((verts[i][j], verts[i + 1][j], verts[i + 1][j + 1], verts[i][j + 1]))
+        a, b, c, d = verts[i][j], verts[i + 1][j], verts[i + 1][j + 1], verts[i][j + 1]
         # Outside the campus boundary gets a different colour, so the campus area is obvious
-        f.material_index = 0 if point_in((CROP[0] + (i + 0.5) * GRID, CROP[1] + (j + 0.5) * GRID), CAMPUS) else 1
+        mat = 0 if point_in((CROP[0] + (i + 0.5) * GRID, CROP[1] + (j + 0.5) * GRID), CAMPUS) else 1
+        for tri in ((a, b, c), (a, c, d)):  # fixed diagonal, so ground_z() below matches the mesh exactly
+            bm.faces.new(tri).material_index = mat
 add_object('ground', bm, C['Ground'], MAT['ground']).data.materials.append(MAT['outside'])
 
+
+def ground_z(x, y):
+    """Height of the ground mesh itself (not the smooth formula), so things placed on it sit flush."""
+    u = min(max((x - CROP[0]) / GRID, 0), nx - 1.000001)
+    v = min(max((y - CROP[1]) / GRID, 0), ny - 1.000001)
+    i, j = int(u), int(v)
+    u, v = u - i, v - j
+    za, zb, zc, zd = H[i][j], H[i + 1][j], H[i + 1][j + 1], H[i][j + 1]
+    if u >= v:  # triangle a-b-c
+        return za + u * (zb - za) + v * (zc - zb)
+    return za + v * (zd - za) + u * (zc - zd)  # triangle a-c-d
+
+
+assert abs(ground_z(0, 0) - height(0, 0)) < 0.3 and ground_z(CROP[0] + GRID, CROP[1] + GRID) == H[1][1]
+
 # --- roads: strips draped on the terrain (visual only; wheels drive on the ground collision) ---------
-LIFT = 0.07  # road surface above the ground; bumps between samples poked through at 0.03
+LIFT = 0.05  # road surface above the ground mesh (roads follow the mesh, so a small lift is enough)
 bm = bmesh.new()
 for kind, pts in roads:
     w = ROAD_WIDTH[kind] / 2
@@ -166,16 +183,18 @@ for kind, pts in roads:
         row = []
         for s in range(steps + 1):
             cx, cy = x1 + (x2 - x1) * s / steps, y1 + (y2 - y1) * s / steps
-            row.append((bm.verts.new((cx + nxv, cy + nyv, height(cx + nxv, cy + nyv) + LIFT)),
-                        bm.verts.new((cx - nxv, cy - nyv, height(cx - nxv, cy - nyv) + LIFT))))
-        for (a, b_), (c, d) in zip(row, row[1:]):
-            bm.faces.new((a, b_, d, c))
+            row.append([bm.verts.new((cx + k * nxv, cy + k * nyv, ground_z(cx + k * nxv, cy + k * nyv) + LIFT))
+                        for k in (1, 0, -1)])  # left edge, centre line, right edge
+        for r1, r2 in zip(row, row[1:]):
+            for k in range(2):
+                bm.faces.new((r1[k], r1[k + 1], r2[k + 1], r2[k]))
     for x, y in pts:  # round joints so corners have no gaps
         if in_crop((x, y)):
-            ring = [bm.verts.new((x + w * math.cos(k * math.pi / 6), y + w * math.sin(k * math.pi / 6),
-                                  height(x + w * math.cos(k * math.pi / 6), y + w * math.sin(k * math.pi / 6)) + LIFT + 0.002))
-                    for k in range(12)]
-            bm.faces.new(ring)
+            ring = [(x + w * math.cos(k * math.pi / 6), y + w * math.sin(k * math.pi / 6)) for k in range(12)]
+            ring = [bm.verts.new((px, py, ground_z(px, py) + LIFT + 0.002)) for px, py in ring]
+            mid = bm.verts.new((x, y, ground_z(x, y) + LIFT + 0.002))
+            for k in range(12):  # fan from the centre so the joint follows the ground too
+                bm.faces.new((mid, ring[k], ring[(k + 1) % 12]))
 add_object('roads', bm, C['Roads'], MAT['road'])
 
 
@@ -185,7 +204,7 @@ def prism(bm, poly, h):
         poly = poly[:-1]
     if sum(a[0] * b_[1] - b_[0] * a[1] for a, b_ in zip(poly, poly[1:] + poly[:1])) < 0:
         poly = poly[::-1]  # counter-clockwise so normals point outwards
-    base = min(height(x, y) for x, y in poly) - 0.5
+    base = min(ground_z(x, y) for x, y in poly) - 0.5
     bot = [bm.verts.new((x, y, base)) for x, y in poly]
     top = [bm.verts.new((x, y, base + 0.5 + h)) for x, y in poly]
     bm.faces.new(top)
@@ -388,18 +407,18 @@ for q1, q2 in zip(ring, ring[1:]):
         mx, my = q1[0] + ux * L * (k + 0.5) / n, q1[1] + uy * L * (k + 0.5) / n
         if not in_crop((mx, my)) or any(math.hypot(mx - gx_, my - gy_) < h_ + PILLAR for gx_, gy_, _, _, h_ in gate_spans):
             continue
-        z = height(mx, my)
+        z = ground_z(mx, my)
         box(bm, mx, my, ux, uy, L / n + 0.02, FENCE_T, z - 0.5, z + FENCE_H)
 add_object('fence', bm, C['Fence'], MAT['fence'])
 
 # Gateways: two pillars + an overhead beam (well above TUAH's 1.645 m roof)
 lift_gates = [local(nodes[i]) for i, t in node_tags.items() if t.get('barrier') == 'lift_gate']
 for n_, (cx, cy, ux, uy, half) in enumerate(gate_spans):
-    zc = height(cx, cy)
+    zc = ground_z(cx, cy)
     bm = bmesh.new()
     for s_ in (-1, 1):
         px, py = cx + s_ * ux * (half + PILLAR / 2), cy + s_ * uy * (half + PILLAR / 2)
-        box(bm, px, py, ux, uy, PILLAR, PILLAR, height(px, py) - 0.5, zc + GATE_H + 0.6)
+        box(bm, px, py, ux, uy, PILLAR, PILLAR, ground_z(px, py) - 0.5, zc + GATE_H + 0.6)
     box(bm, cx, cy, ux, uy, 2 * half + 2 * PILLAR, 0.6, zc + GATE_H, zc + GATE_H + 0.6)
     add_object(f'gate {n_ + 1}', bm, C['Gates'], MAT['gate'])
     # Boom barrier (raised, so the road stays open) where OSM marks a lift_gate
@@ -407,7 +426,7 @@ for n_, (cx, cy, ux, uy, half) in enumerate(gate_spans):
         bm = bmesh.new()
         for s_ in (-1, 1):
             px, py = cx + s_ * ux * (half - 0.4), cy + s_ * uy * (half - 0.4)
-            box(bm, px, py, ux, uy, 0.15, 0.15, height(px, py), height(px, py) + 4.0)
+            box(bm, px, py, ux, uy, 0.15, 0.15, ground_z(px, py), ground_z(px, py) + 4.0)
         add_object(f'gate {n_ + 1} boom', bm, C['Gates'], MAT['boom'])
 
 # Landmarks from OSM: water towers (tank on a column) and storage tanks
@@ -418,7 +437,7 @@ for nid, t in node_tags.items():
     x, y = local(nodes[nid])
     if not in_crop((x, y)):
         continue
-    z = height(x, y)
+    z = ground_z(x, y)
     bm = bmesh.new()
     if kind == 'water_tower':
         box(bm, x, y, 1, 0, 2.0, 2.0, z - 0.5, z + 16)
