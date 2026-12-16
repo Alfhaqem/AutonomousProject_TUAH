@@ -15,7 +15,7 @@ def generate_launch_description():
     world = PathJoinSubstitution([gz, 'worlds', 'umpsa_campus.sdf'])
     bridge_file = PathJoinSubstitution([gz, 'config', 'bridge.yaml'])
     gui_file = PathJoinSubstitution([gz, 'config', 'gui.config'])  # Gazebo window layout, camera starts at the gate
-    rviz_file = PathJoinSubstitution([desc, 'rviz', 'tuah.rviz'])
+    rviz_file = PathJoinSubstitution([desc, 'rviz', 'tuah_sim.rviz'])  # odom view for driving; display.launch.py keeps tuah.rviz
 
     robot_description = ParameterValue(Command(['xacro ', xacro_file]), value_type=str)
 
