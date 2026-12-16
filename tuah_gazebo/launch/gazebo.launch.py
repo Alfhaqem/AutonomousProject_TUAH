@@ -32,9 +32,11 @@ def generate_launch_description():
         Node(package='robot_state_publisher', executable='robot_state_publisher',
              parameters=[{'robot_description': robot_description, 'use_sim_time': True}]),
 
-        # 4. Spawn TUAH from the robot_description topic, 5 cm above the ground
+        # 4. Spawn TUAH at the main campus entrance (east gate), on the inbound lane 8 m inside the gate,
+        #    facing into campus. Ground there is at z = -0.23, so spawn 10 cm above it. Yaw -2.74 rad = -157 deg.
         Node(package='ros_gz_sim', executable='create',
-             arguments=['-topic', 'robot_description', '-name', 'tuah', '-z', '0.05']),
+             arguments=['-topic', 'robot_description', '-name', 'tuah',
+                        '-x', '153.8', '-y', '-167.8', '-z', '-0.13', '-Y', '-2.74']),
 
         # 5. Gazebo <-> ROS bridge
         Node(package='ros_gz_bridge', executable='parameter_bridge',
