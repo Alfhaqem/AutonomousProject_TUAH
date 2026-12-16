@@ -1,0 +1,119 @@
+<?xml version="1.0"?>
+<!-- TUAH4 campus patrol robot: 4-wheel skid steer. Frame convention: x forward, y left, z up. -->
+<robot name="tuah" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- Wheel geometry measured from the wheel faces in Tuah_Patrol_Robot4.stl (mm in mesh, m here) -->
+  <xacro:property name="wheel_r" value="0.30"/>
+  <xacro:property name="wheel_w" value="0.30"/>
+  <xacro:property name="track" value="1.36"/>        <!-- left-right wheel centre distance -->
+  <xacro:property name="wheelbase" value="1.785"/>   <!-- front-rear wheel centre distance -->
+  <!-- Mesh wheel centres sit at y = -0.835 and +0.950, so their midpoint is 0.0575 m off the mesh origin -->
+  <xacro:property name="mesh_axle_mid" value="0.0575"/>
+  <!-- Mesh front is -Y. +pi/2 turns mesh -Y into robot +X (forward), checked in Gazebo. -->
+  <xacro:property name="mesh_yaw" value="${pi/2}"/>
+
+  <!-- Body collision: between the wheels, from axle height to the roof -->
+  <xacro:property name="body_l" value="2.6"/>
+  <xacro:property name="body_w" value="1.06"/>
+  <xacro:property name="body_h" value="1.345"/>      <!-- 1.645 roof - 0.30 axle -->
+
+  <!-- Masses are ESTIMATES: replace with real values when known -->
+  <xacro:property name="body_m" value="300.0"/>
+  <xacro:property name="wheel_m" value="15.0"/>
+
+  <xacro:macro name="box_inertia" params="m x y z">
+    <inertia ixx="${m*(y*y+z*z)/12}" ixy="0" ixz="0" iyy="${m*(x*x+z*z)/12}" iyz="0" izz="${m*(x*x+y*y)/12}"/>
+  </xacro:macro>
+
+  <material name="tuah_blue"><color rgba="0.2 0.4 0.8 1"/></material>
+  <material name="tyre"><color rgba="0.08 0.08 0.08 1"/></material>
+  <material name="rim"><color rgba="0.85 0.85 0.85 1"/></material>
+  <material name="sensor"><color rgba="0.9 0.3 0.1 1"/></material>
+
+  <!-- Massless root on the ground, so the root link carries no inertia (avoids the KDL warning) -->
+  <link name="base_footprint"/>
+
+  <!-- base_link: midpoint between the axles, at axle height -->
+  <link name="base_link">
+    <visual>
+      <!-- Shift the mesh so its wheel midpoint lands on base_link, and down so its bottom touches the ground -->
+      <origin xyz="${-mesh_axle_mid*cos(mesh_yaw+pi/2)} 0 ${-wheel_r}" rpy="0 0 ${mesh_yaw}"/>
+      <geometry>
+        <mesh filename="file://$(find tuah_description)/meshes/Tuah_Patrol_Robot4.stl" scale="0.001 0.001 0.001"/>
+      </geometry>
+      <material name="tuah_blue"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${body_h/2}"/>
+      <geometry><box size="${body_l} ${body_w} ${body_h}"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 ${body_h/2}"/>
+      <mass value="${body_m}"/>
+      <xacro:box_inertia m="${body_m}" x="${body_l}" y="${body_w}" z="${body_h}"/>
+    </inertial>
+  </link>
+
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${wheel_r}"/>
+  </joint>
+
+  <!-- One wheel macro, used four times. rpy -pi/2 lays the cylinder on its side; it spins about its z axis (robot +y). -->
+  <xacro:macro name="wheel" params="name x y">
+    <link name="${name}_wheel">
+      <visual>
+        <geometry><cylinder radius="${wheel_r + 0.005}" length="${wheel_w + 0.01}"/></geometry>
+        <material name="tyre"/>
+      </visual>
+      <!-- White bar across the wheel so you can see it turn -->
+      <visual>
+        <origin xyz="0 0 ${wheel_w/2 + 0.006}"/>
+        <geometry><box size="${wheel_r*1.6} 0.05 0.004"/></geometry>
+        <material name="rim"/>
+      </visual>
+      <collision>
+        <geometry><cylinder radius="${wheel_r}" length="${wheel_w}"/></geometry>
+      </collision>
+      <inertial>
+        <mass value="${wheel_m}"/>
+        <inertia ixx="${wheel_m*(3*wheel_r*wheel_r + wheel_w*wheel_w)/12}" ixy="0" ixz="0"
+                 iyy="${wheel_m*(3*wheel_r*wheel_r + wheel_w*wheel_w)/12}" iyz="0"
+                 izz="${wheel_m*wheel_r*wheel_r/2}"/>
+      </inertial>
+    </link>
+    <joint name="${name}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${name}_wheel"/>
+      <origin xyz="${x} ${y} 0" rpy="${-pi/2} 0 0"/>
+      <axis xyz="0 0 1"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:wheel name="front_left"  x="${wheelbase/2}"  y="${track/2}"/>
+  <xacro:wheel name="front_right" x="${wheelbase/2}"  y="${-track/2}"/>
+  <xacro:wheel name="rear_left"   x="${-wheelbase/2}" y="${track/2}"/>
+  <xacro:wheel name="rear_right"  x="${-wheelbase/2}" y="${-track/2}"/>
+
+  <!-- Sensor mounts (sensors themselves come in Phase 4) -->
+  <link name="lidar_link">
+    <visual>
+      <geometry><cylinder radius="0.08" length="0.1"/></geometry>
+      <material name="sensor"/>
+    </visual>
+  </link>
+  <joint name="lidar_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_link"/>
+    <origin xyz="${body_l/2 - 0.2} 0 ${1.645 - wheel_r + 0.05}"/>
+  </joint>
+
+  <link name="imu_link"/>
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="0 0 0.3"/>
+  </joint>
+
+</robot>
