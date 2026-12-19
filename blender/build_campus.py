@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 import bmesh
 import bpy
 import mathutils
+from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -174,22 +175,27 @@ LIFT = 0.08  # road surface above the ground mesh (0.05 let the bumps show throu
 bm = bmesh.new()
 for kind, pts in roads:
     w = ROAD_WIDTH[kind] / 2
+    n_across = max(2, round(2 * w / 2))   # 3 points across (edges + centre) left ridges of the ground poking through
+    ACROSS = [1 - 2 * i / n_across for i in range(n_across + 1)]
     pts = [local(p) for p in pts]
     for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
-        if not (in_crop((x1, y1)) and in_crop((x2, y2))):
-            continue  # shortcut: drops edge segments instead of clipping them
         L = math.hypot(x2 - x1, y2 - y1)
         if L < 0.01:
             continue
         nxv, nyv = -(y2 - y1) / L * w, (x2 - x1) / L * w
         steps = max(1, int(L / 2))  # a vertex pair every ~2 m so the strip follows the bumps
-        row = []
+        row = []  # None where the road leaves the ground mesh: the road is cut off there
         for s in range(steps + 1):
             cx, cy = x1 + (x2 - x1) * s / steps, y1 + (y2 - y1) * s / steps
+            if not all(in_crop((cx + k * nxv, cy + k * nyv)) for k in (1, -1)):
+                row.append(None)
+                continue
             row.append([bm.verts.new((cx + k * nxv, cy + k * nyv, ground_z(cx + k * nxv, cy + k * nyv) + LIFT))
-                        for k in (1, 0, -1)])  # left edge, centre line, right edge
+                        for k in ACROSS])  # a vertex every ~2 m across, so the asphalt follows the bumps
         for r1, r2 in zip(row, row[1:]):
-            for k in range(2):
+            if r1 is None or r2 is None:
+                continue
+            for k in range(len(ACROSS) - 1):
                 bm.faces.new((r1[k], r1[k + 1], r2[k + 1], r2[k]))
     for x, y in pts:  # round joints so corners have no gaps
         if in_crop((x, y)):
@@ -198,6 +204,7 @@ for kind, pts in roads:
             mid = bm.verts.new((x, y, ground_z(x, y) + LIFT + 0.002))
             for k in range(12):  # fan from the centre so the joint follows the ground too
                 bm.faces.new((mid, ring[k], ring[(k + 1) % 12]))
+ROAD_BVH = BVHTree.FromBMesh(bm)  # the finished road surface, so markings can be laid exactly on it
 add_object('roads', bm, C['Roads'], MAT['road'])
 
 
@@ -718,7 +725,15 @@ add_object_mats('side kerbs', bm, C['Dividers'], [MAT['kerb_white'], MAT['kerb_b
 
 # 4) Road markings (visual only, white paint 3 cm above the road): edge lines, a dashed centre line on
 #    two-way roads, a dashed lane line on two-lane one-way roads and roundabouts, give-way lines at entries.
-PAINT = LIFT + 0.03
+PAINT = 0.015  # paint thickness above the asphalt
+
+
+def road_z(x, y):
+    """Height of the road surface itself (not the ground): markings drop straight down onto it.
+    The asphalt is a coarser mesh than the ground under it, so ground height + offset made paint float."""
+    g = ground_z(x, y)
+    hit = ROAD_BVH.ray_cast(mathutils.Vector((x, y, g + 5)), mathutils.Vector((0, 0, -1)), 10)
+    return None if hit[0] is None else hit[0].z + PAINT   # None: no asphalt here
 bm = bmesh.new()
 
 
@@ -726,10 +741,12 @@ def paint(run):
     """Flat painted strip along run = [(x, y, ux, uy, half-width)]."""
     vs = []
     for x, y, ux, uy, hw in run:
-        vs.append((bm.verts.new((x - uy * hw, y + ux * hw, ground_z(x - uy * hw, y + ux * hw) + PAINT)),
-                   bm.verts.new((x + uy * hw, y - ux * hw, ground_z(x + uy * hw, y - ux * hw) + PAINT))))
-    for (l1, r1), (l2, r2) in zip(vs, vs[1:]):
-        bm.faces.new((r1, r2, l2, l1))
+        zl, zr = road_z(x - uy * hw, y + ux * hw), road_z(x + uy * hw, y - ux * hw)
+        vs.append(None if zl is None or zr is None else
+                  (bm.verts.new((x - uy * hw, y + ux * hw, zl)), bm.verts.new((x + uy * hw, y - ux * hw, zr))))
+    for a_, b_ in zip(vs, vs[1:]):
+        if a_ and b_:                      # no paint where there is no asphalt underneath
+            bm.faces.new((a_[1], b_[1], b_[0], a_[0]))
 
 
 MAIN = ('tertiary', 'unclassified', 'residential')
@@ -741,17 +758,19 @@ for n_, (t, pts) in dways.items():
     w = ROAD_WIDTH[kind] / 2
     ring_way = t.get('junction') in RING
     one = t.get('oneway') == 'yes' or ring_way
-    sm = samples(pts, 1.5)
+    sm = samples(pts, 1.0)
     lines = [(w - 0.35, 0.075, None), (-(w - 0.35), 0.075, None)]          # solid edge lines
     if not one or 2 * w >= 7:
-        lines.append((0.0, 0.06, (3.0, 6.0)))                               # dashed centre / lane line
+        # two-way road: solid centre line; two-lane one-way road or roundabout: dashed lane line
+        lines.append((0.0, 0.06, None if not one else (3.0, 6.0)))
     for off, hw, dash in lines:
         run = []
         for p in sm:
             x, y, ux, uy, s = p
             px, py = x - uy * off, y + ux * off
             own = (0, 0, 0, 0, ux, uy, w, n_)
-            good = in_crop((px, py)) and not on_other_road(px, py, own, x, y, 0.0 if dash is None else 0.5)
+            good = (in_crop((px, py)) and not on_other_road(px, py, own, x, y, 0.5 if off == 0 else 0.0)
+                    and road_z(px - uy * hw, py + ux * hw) is not None and road_z(px + uy * hw, py - ux * hw) is not None)
             if good and dash:
                 good = (s % (dash[0] + dash[1])) < dash[0]
             if good:
