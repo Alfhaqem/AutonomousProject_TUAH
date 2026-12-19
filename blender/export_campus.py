@@ -12,8 +12,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', 'tuah_gazebo', 'models', 'umpsa_pekan', 'meshes')
 
 # file name -> collections in it. Ground and buildings (incl. fence, gates, landmarks) also get an .stl for collision.
-VISUAL = {'ground': ['Ground'], 'roads': ['Roads'], 'buildings': ['Buildings', 'Placeholders', 'Fence', 'Gates', 'Landmarks'], 'water': ['Water']}
-COLLISION = {'ground': ['Ground'], 'buildings': ['Buildings', 'Placeholders', 'Fence', 'Gates', 'Landmarks']}
+VISUAL = {'ground': ['Ground'], 'roads': ['Roads', 'Markings'], 'buildings': ['Buildings', 'Placeholders', 'Fence', 'Gates', 'Landmarks', 'Dividers'], 'water': ['Water']}
+COLLISION = {'ground': ['Ground'], 'buildings': ['Buildings', 'Placeholders', 'Fence', 'Gates', 'Landmarks', 'Dividers']}
 
 
 def select(colls):

@@ -33,6 +33,7 @@ ROAD_WIDTH = {'tertiary': 8, 'unclassified': 7, 'residential': 6, 'service': 5,
               'track': 3, 'footway': 2, 'path': 2}
 BUILDING_HEIGHT = {'university': 16, 'mosque': 14, 'school': 10}
 HOSTEL_HEIGHT = 18        # KK5 blocks
+DIVIDER_H = 0.6           # m. Road divider (kerb + shrubs). Above TUAH's 0.3 m axle; 0.3 m was climbable
 DEFAULT_HEIGHT = 8
 # Named places that OSM has only as a point: (name contains, footprint x, y in m). Placeholders to trace.
 PLACEHOLDERS = {'FTKEE': (60, 35), 'FTKMA': (60, 35), 'FTKPM': (60, 35), 'PERPUSTAKAAN': (50, 40),
@@ -133,8 +134,10 @@ MAT = {'ground': material('ground', (0.33, 0.48, 0.22)), 'road': material('road'
        'building': material('building', (0.82, 0.78, 0.68)), 'placeholder': material('placeholder', (0.95, 0.55, 0.15)),
        'water': material('water', (0.2, 0.45, 0.7)), 'outside': material('outside', (0.45, 0.42, 0.30)),
        'fence': material('fence', (0.30, 0.32, 0.30)), 'gate': material('gate', (0.90, 0.88, 0.82)),
-       'boom': material('boom', (0.85, 0.12, 0.10)), 'tank': material('tank', (0.75, 0.77, 0.80))}
-C = {k: collection(k) for k in ('Ground', 'Roads', 'Buildings', 'Placeholders', 'Water', 'Fence', 'Gates', 'Landmarks')}
+       'boom': material('boom', (0.85, 0.12, 0.10)), 'tank': material('tank', (0.75, 0.77, 0.80)),
+       'kerb_white': material('kerb_white', (0.88, 0.88, 0.85)), 'kerb_black': material('kerb_black', (0.06, 0.06, 0.06)),
+       'grass': material('grass', (0.25, 0.52, 0.20)), 'paint': material('paint', (0.95, 0.95, 0.93))}
+C = {k: collection(k) for k in ('Ground', 'Roads', 'Buildings', 'Placeholders', 'Water', 'Fence', 'Gates', 'Landmarks', 'Dividers', 'Markings')}
 
 # --- ground: displaced grid ------------------------------------------------------------------------
 bm = bmesh.new()
@@ -167,7 +170,7 @@ def ground_z(x, y):
 assert abs(ground_z(0, 0) - height(0, 0)) < 0.3 and ground_z(CROP[0] + GRID, CROP[1] + GRID) == H[1][1]
 
 # --- roads: strips draped on the terrain (visual only; wheels drive on the ground collision) ---------
-LIFT = 0.05  # road surface above the ground mesh (roads follow the mesh, so a small lift is enough)
+LIFT = 0.08  # road surface above the ground mesh (0.05 let the bumps show through in places)
 bm = bmesh.new()
 for kind, pts in roads:
     w = ROAD_WIDTH[kind] / 2
@@ -448,6 +451,349 @@ for nid, t in node_tags.items():
                               matrix=mathutils.Matrix.Translation((x, y, z + 3.25)))
     add_object(kind.replace('_', ' '), bm, C['Landmarks'], MAT['tank'])
 
+# --- road furniture: dividers, roundabout islands, side kerbs and road markings ----------------------------
+# Dual roads: OSM draws them as two one-way ways in opposite directions, 5-30 m apart; the divider is the
+# strip between them, one continuous piece wherever the two carriageways run side by side. Roundabouts get a
+# raised centre island. Every road gets a kerb along both edges and white markings. Gaps are left wherever
+# another road joins (junctions, U-turn openings). Dividers and islands are 0.6 m high (TUAH cannot climb
+# them); side kerbs are 0.15 m like real ones.
+def seg_near(px, py, s_):
+    ax, ay, bx, by = s_[:4]
+    dx, dy = bx - ax, by - ay
+    t_ = max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(px - ax - t_ * dx, py - ay - t_ * dy), ax + t_ * dx, ay + t_ * dy
+
+
+RING = ('roundabout', 'circular')
+dsegs = []  # (ax, ay, bx, by, ux, uy, half-width, way number, one-way carriageway, roundabout)
+dways = {}  # way number -> (tags, local points)
+for n_, (t, pts) in enumerate(ways):
+    if t.get('highway') not in ROAD_WIDTH or t['highway'] in ('footway', 'path', 'track'):
+        continue
+    pts = [local(p) for p in pts]
+    dways[n_] = (t, pts)
+    one = t.get('oneway') == 'yes' and t.get('junction') not in RING
+    for a, c in zip(pts, pts[1:]):
+        L = math.hypot(c[0] - a[0], c[1] - a[1])
+        if L > 0.01:
+            dsegs.append((a[0], a[1], c[0], c[1], (c[0] - a[0]) / L, (c[1] - a[1]) / L,
+                          ROAD_WIDTH[t['highway']] / 2, n_, one, t.get('junction') in RING))
+cells = {}  # 20 m grid -> segments, so the searches stay fast
+for k, s_ in enumerate(dsegs):
+    for i in range(int(min(s_[0], s_[2]) // 20) - 1, int(max(s_[0], s_[2]) // 20) + 2):
+        for j in range(int(min(s_[1], s_[3]) // 20) - 1, int(max(s_[1], s_[3]) // 20) + 2):
+            cells.setdefault((i, j), []).append(k)
+
+
+def near_segs(x, y):
+    return cells.get((int(x // 20), int(y // 20)), [])
+
+
+def on_other_road(x, y, own, cx, cy, margin):
+    """(x, y) lies on another road's surface (a junction). (cx, cy) is the own centre-line point, used to
+    recognise the same road carrying on in the next OSM way (that is not a junction)."""
+    for k in near_segs(x, y):
+        o = dsegs[k]
+        if o[7] == own[7]:
+            continue
+        if abs(o[4] * own[4] + o[5] * own[5]) > 0.8 and seg_near(cx, cy, o)[0] < 1.0:
+            continue
+        if seg_near(x, y, o)[0] < o[6] + margin:
+            return True
+    return False
+
+
+def samples(pts, step):
+    """Points every ~step m along a polyline, with the local direction (bisector at the corners)."""
+    out = []
+    for k, (a, c) in enumerate(zip(pts, pts[1:])):
+        L = math.hypot(c[0] - a[0], c[1] - a[1])
+        if L < 0.01:
+            continue
+        ux, uy = (c[0] - a[0]) / L, (c[1] - a[1]) / L
+        n = max(1, round(L / step))
+        for j in range(0 if not out else 1, n + 1):
+            out.append([a[0] + (c[0] - a[0]) * j / n, a[1] + (c[1] - a[1]) * j / n, ux, uy, L * j / n])
+        if len(out) > n + 1:  # corner: average the directions of the two segments
+            i = len(out) - n - 1
+            bx, by = out[i - 1][2] + ux, out[i - 1][3] + uy
+            bl = math.hypot(bx, by) or 1
+            out[i][2], out[i][3] = bx / bl, by / bl
+    s = 0
+    for k in range(len(out)):  # distance along the whole polyline (for dashes)
+        if k:
+            s += math.hypot(out[k][0] - out[k - 1][0], out[k][1] - out[k - 1][1])
+        out[k][4] = s
+    return out
+
+
+def band(bm, run, z_bot, z_top, closed=False, top_mat=2, ends=True):
+    """Continuous raised band along run = [(x, y, ux, uy, half-width)], following the ground: a top face
+    (material top_mat) and two sides that alternate materials 0/1 every piece (black-and-white kerb)."""
+    L_, R_ = [], []
+    for x, y, ux, uy, hw in run:
+        nx, ny = -uy, ux
+        for side, lst in ((1, L_), (-1, R_)):
+            px, py = x + side * nx * hw, y + side * ny * hw
+            g = ground_z(px, py)
+            lst.append((bm.verts.new((px, py, g + z_bot)), bm.verts.new((px, py, g + z_top))))
+    n = len(run)
+    pairs = [(i, (i + 1) % n) for i in range(n if closed else n - 1)]
+    for k, (i, j) in enumerate(pairs):
+        bm.faces.new((R_[i][1], R_[j][1], L_[j][1], L_[i][1])).material_index = top_mat
+        bm.faces.new((L_[i][0], L_[i][1], L_[j][1], L_[j][0])).material_index = k % 2
+        bm.faces.new((R_[i][0], R_[j][0], R_[j][1], R_[i][1])).material_index = k % 2
+    if ends and not closed:
+        bm.faces.new((R_[0][0], R_[0][1], L_[0][1], L_[0][0])).material_index = 0
+        bm.faces.new((L_[-1][0], L_[-1][1], R_[-1][1], R_[-1][0])).material_index = 0
+
+
+def add_object_mats(name, bm, coll, mats):
+    ob = add_object(name, bm, coll, mats[0])
+    for m in mats[1:]:
+        ob.data.materials.append(m)
+    return ob
+
+
+def outline(run):
+    """Footprint polygon of a band (for the Nav2 map)."""
+    left = [(x - uy * hw, y + ux * hw) for x, y, ux, uy, hw in run]
+    right = [(x + uy * hw, y - ux * hw) for x, y, ux, uy, hw in run]
+    return [[round(v, 2) for v in p] for p in left + right[::-1]]
+
+
+def smooth(run, keys=(0, 1, 4), r=2):
+    out = []
+    for i in range(len(run)):
+        win = run[max(0, i - r):i + r + 1]
+        p = list(run[i])
+        for k in keys:
+            p[k] = sum(q[k] for q in win) / len(win)
+        out.append(p)
+    return out
+
+
+def run_length(run):
+    return sum(math.hypot(b_[0] - a[0], b_[1] - a[1]) for a, b_ in zip(run, run[1:]))
+
+
+features = {'dividers': [], 'islands': [], 'kerbs': []}  # footprints in world coordinates, for Nav2
+
+# 1) Dividers: walk each one-way carriageway; every 2 m find the opposite carriageway beside it. Each pair is
+#    built once, from the way with the lower number. A sample that fails ends the piece (an opening).
+div_runs = []
+for n_, (t, pts) in dways.items():
+    if t.get('oneway') != 'yes' or t.get('junction') in RING:
+        continue
+    run = []
+    for x, y, ux, uy, _ in samples(pts, 2.0):
+        own = (0, 0, 0, 0, ux, uy, ROAD_WIDTH[t['highway']] / 2, n_)
+        best = None
+        for k in near_segs(x, y):
+            o = dsegs[k]
+            if o[8] and o[7] != n_ and ux * o[4] + uy * o[5] < -0.95:  # opposite carriageway (within 18 deg)
+                d, qx, qy = seg_near(x, y, o)
+                if 5 < d < 30 and (best is None or d < best[0]):
+                    best = (d, qx, qy, o[6], o[7])
+        ok = False
+        if best and n_ < best[4]:
+            d, qx, qy, w2, way2 = best
+            w1 = own[6]
+            gap = d - w1 - w2                     # space between the two road edges
+            mx = (x + w1 / d * (qx - x) + qx + w2 / d * (x - qx)) / 2  # midway between the road edges
+            my = (y + w1 / d * (qy - y) + qy + w2 / d * (y - qy)) / 2
+            if gap <= 12 and in_crop((mx, my)):
+                room = 99
+                crossed = False
+                for k in near_segs(mx, my):
+                    o = dsegs[k]
+                    if o[7] in (n_, way2):
+                        continue
+                    dd = seg_near(mx, my, o)[0] - o[6]
+                    if o[8] and abs(o[4] * ux + o[5] * uy) > 0.85:
+                        room = min(room, dd)              # a parallel slip road: stay clear of it
+                    elif dd < 1.5:
+                        crossed = True                    # a road crosses here: leave an opening
+                    else:
+                        room = min(room, dd)
+                hw = min(max(gap - 0.4, 0.6), 11.6, 2 * (room - 0.3)) / 2
+                if not crossed and hw >= 0.3:
+                    run.append((mx, my, ux, uy, hw))
+                    ok = True
+        if not ok:
+            if len(run) > 1:
+                div_runs.append(run)
+            run = []
+    if len(run) > 1:
+        div_runs.append(run)
+div_runs = [smooth(r_) for r_ in div_runs if run_length(r_) >= 8]
+bm = bmesh.new()
+for r_ in div_runs:
+    band(bm, r_, -0.3, DIVIDER_H)
+    features['dividers'].append(outline(r_))
+add_object_mats('dividers', bm, C['Dividers'], [MAT['kerb_white'], MAT['kerb_black'], MAT['grass']])
+
+
+def near_divider(x, y, extra):
+    return any(abs(p[0] - x) < 15 and abs(p[1] - y) < 15 and math.hypot(p[0] - x, p[1] - y) < p[4] + extra
+               for r_ in div_runs for p in r_[::2])
+
+
+# 2) Roundabout centre islands: join the roundabout ways into closed rings, shrink by the road half-width
+rings, pieces = [], [pts for t, pts in dways.values() if t.get('junction') in RING]
+while pieces:
+    ring_ = list(pieces.pop())
+    grown = True
+    while grown and math.dist(ring_[0], ring_[-1]) > 0.5:
+        grown = False
+        for q in pieces:
+            if math.dist(q[0], ring_[-1]) < 0.5:
+                ring_ += q[1:]; pieces.remove(q); grown = True; break
+    if math.dist(ring_[0], ring_[-1]) < 0.5 and len(ring_) > 4:
+        rings.append(ring_[:-1])
+islands = []
+bm = bmesh.new()
+for ring_ in rings:
+    cx_ = sum(p[0] for p in ring_) / len(ring_)
+    cy_ = sum(p[1] for p in ring_) / len(ring_)
+    hw_ring = max(dsegs[k][6] for k in near_segs(*ring_[0]) if dsegs[k][9])
+    inset = []
+    for x, y in ring_:
+        d = math.hypot(x - cx_, y - cy_)
+        k = max(0.0, (d - hw_ring - 0.4)) / d
+        inset.append((cx_ + (x - cx_) * k, cy_ + (y - cy_) * k))
+    rad = sum(math.hypot(x - cx_, y - cy_) for x, y in inset) / len(inset)
+    if rad < 1.5 or not in_crop((cx_, cy_)):
+        continue
+    islands.append((cx_, cy_, rad + 0.6, hw_ring))
+    zt = ground_z(cx_, cy_) + DIVIDER_H
+    top = [bm.verts.new((x, y, zt)) for x, y in inset]
+    bot = [bm.verts.new((x, y, ground_z(x, y) - 0.3)) for x, y in inset]
+    mid = bm.verts.new((cx_, cy_, zt + 0.3))  # slightly domed grass top
+    n = len(inset)
+    if sum(inset[i][0] * inset[(i + 1) % n][1] - inset[(i + 1) % n][0] * inset[i][1] for i in range(n)) < 0:
+        top, bot = top[::-1], bot[::-1]       # counter-clockwise so the faces point outwards
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((mid, top[i], top[j])).material_index = 2
+        bm.faces.new((bot[i], bot[j], top[j], top[i])).material_index = i % 2
+    features['islands'].append([[round(v, 2) for v in p] for p in inset])
+add_object_mats('roundabout islands', bm, C['Dividers'], [MAT['kerb_white'], MAT['kerb_black'], MAT['grass']])
+
+
+def in_island(x, y, extra):
+    return any(math.hypot(x - a, y - b_) < r + extra for a, b_, r, _ in islands)
+
+
+# 3) Side kerbs: along both edges of every road, broken where another road joins. Roundabouts get only the
+#    outer kerb (the island is inside); the inner edge of a dual road has the divider instead.
+KERB_H, KERB_W = 0.15, 0.25
+bm = bmesh.new()
+kerb_len = 0
+for n_, (t, pts) in dways.items():
+    w = ROAD_WIDTH[t['highway']] / 2
+    ring_way = t.get('junction') in RING
+    sm = samples(pts, 2.0)
+    for side in (1, -1):
+        run = []
+        for p in sm:
+            x, y, ux, uy, _ = p
+            nx, ny = -uy * side, ux * side
+            ex, ey = x + nx * (w + KERB_W / 2), y + ny * (w + KERB_W / 2)
+            own = (0, 0, 0, 0, ux, uy, w, n_)
+            good = (in_crop((ex, ey)) and not on_other_road(ex, ey, own, x, y, 0.2)
+                    and not near_divider(ex, ey, 1.0) and not in_island(ex, ey, 0.5))
+            if good and ring_way:  # roundabout: outer edge only
+                rc = min(islands, key=lambda i_: math.hypot(i_[0] - x, i_[1] - y), default=None)
+                good = rc is None or math.hypot(ex - rc[0], ey - rc[1]) > math.hypot(x - rc[0], y - rc[1])
+            if good:
+                run.append((ex, ey, ux, uy, KERB_W / 2))
+            if not good or p is sm[-1]:
+                if len(run) > 1 and run_length(run) >= 3:
+                    band(bm, run, -0.1, KERB_H)
+                    features['kerbs'].append(outline(run))
+                    kerb_len += run_length(run)
+                run = []
+add_object_mats('side kerbs', bm, C['Dividers'], [MAT['kerb_white'], MAT['kerb_black'], MAT['kerb_white']])
+
+# 4) Road markings (visual only, white paint 3 cm above the road): edge lines, a dashed centre line on
+#    two-way roads, a dashed lane line on two-lane one-way roads and roundabouts, give-way lines at entries.
+PAINT = LIFT + 0.03
+bm = bmesh.new()
+
+
+def paint(run):
+    """Flat painted strip along run = [(x, y, ux, uy, half-width)]."""
+    vs = []
+    for x, y, ux, uy, hw in run:
+        vs.append((bm.verts.new((x - uy * hw, y + ux * hw, ground_z(x - uy * hw, y + ux * hw) + PAINT)),
+                   bm.verts.new((x + uy * hw, y - ux * hw, ground_z(x + uy * hw, y - ux * hw) + PAINT))))
+    for (l1, r1), (l2, r2) in zip(vs, vs[1:]):
+        bm.faces.new((r1, r2, l2, l1))
+
+
+MAIN = ('tertiary', 'unclassified', 'residential')
+paint_len = 0
+for n_, (t, pts) in dways.items():
+    kind = t['highway']
+    if kind not in MAIN:
+        continue
+    w = ROAD_WIDTH[kind] / 2
+    ring_way = t.get('junction') in RING
+    one = t.get('oneway') == 'yes' or ring_way
+    sm = samples(pts, 1.5)
+    lines = [(w - 0.35, 0.075, None), (-(w - 0.35), 0.075, None)]          # solid edge lines
+    if not one or 2 * w >= 7:
+        lines.append((0.0, 0.06, (3.0, 6.0)))                               # dashed centre / lane line
+    for off, hw, dash in lines:
+        run = []
+        for p in sm:
+            x, y, ux, uy, s = p
+            px, py = x - uy * off, y + ux * off
+            own = (0, 0, 0, 0, ux, uy, w, n_)
+            good = in_crop((px, py)) and not on_other_road(px, py, own, x, y, 0.0 if dash is None else 0.5)
+            if good and dash:
+                good = (s % (dash[0] + dash[1])) < dash[0]
+            if good:
+                run.append((px, py, ux, uy, hw))
+            if not good or p is sm[-1]:
+                if len(run) > 1:
+                    paint(run)
+                    paint_len += run_length(run)
+                run = []
+# give-way lines: where a road enters a roundabout, a dashed line across the lane(s) coming in
+for n_, (t, pts) in dways.items():
+    if t.get('junction') in RING or t['highway'] not in ROAD_WIDTH:
+        continue
+    w = ROAD_WIDTH[t['highway']] / 2
+    for end, nxt in ((pts[-1], pts[-2]), (pts[0], pts[1])):
+        if end is pts[0] and t.get('oneway') == 'yes':
+            continue                                    # one-way leaving the roundabout: no line
+        # the end node is on a roundabout ring (ring centre line = island radius - 0.6 + 0.4 + ring half-width)
+        isl = [i_ for i_ in islands if abs(math.hypot(end[0] - i_[0], end[1] - i_[1]) - (i_[2] - 0.2 + i_[3])) < 2.5]
+        if not isl:
+            continue
+        L = math.dist(end, nxt)
+        if L < 0.1:
+            continue
+        ux, uy = (end[0] - nxt[0]) / L, (end[1] - nxt[1]) / L  # direction into the roundabout
+        # line just outside the ring's outer edge
+        cx_, cy_, r, hw_ring = isl[0]
+        back = (r - 0.2 + 2 * hw_ring + 0.5) - math.hypot(end[0] - cx_, end[1] - cy_)  # 0.5 m outside the ring
+        bx, by = end[0] - ux * back, end[1] - uy * back
+        lanes = (-w + 0.3, w - 0.3) if t.get('oneway') == 'yes' else (0.15, w - 0.3)   # left-hand traffic
+        nx, ny = -uy, ux
+        a = lanes[0]
+        while a < lanes[1]:
+            b_ = min(a + 0.6, lanes[1])
+            q1, q2 = (bx + nx * a, by + ny * a), (bx + nx * b_, by + ny * b_)
+            paint([(q1[0], q1[1], nx, ny, 0.15), (q2[0], q2[1], nx, ny, 0.15)])
+            a += 1.2
+add_object('road markings', bm, C['Markings'], MAT['paint'])
+
+with open(os.path.join(HERE, 'road_features.json'), 'w') as f:  # for the Nav2 map: all below the LiDAR
+    json.dump(features, f)
+
 # Text labels for every named place (Blender only, not exported), handy when tracing
 labels = collection('Labels')
 for nid, t in node_tags.items():
@@ -462,6 +808,8 @@ for nid, t in node_tags.items():
 
 print(f'origin lat/lon offset (m from bounds centre): {OX:.1f}, {OY:.1f}')
 print('ground x %.0f..%.0f  y %.0f..%.0f m' % (CROP[0], CROP[2], CROP[1], CROP[3]))
+print(f'dividers: {len(div_runs)} pieces, {sum(run_length(r_) for r_ in div_runs):.0f} m; roundabout islands: {len(islands)}; '
+      f'side kerbs: {kerb_len:.0f} m; road markings: {paint_len:.0f} m')
 print(f'gates: {len(gate_spans)}, buildings from OSM: {count}, from Overture: {ov}, placeholders: {ph}, road ways: {len(roads)}, water: {len(water)}')
 
 bpy.ops.wm.save_as_mainfile(filepath=BLEND)

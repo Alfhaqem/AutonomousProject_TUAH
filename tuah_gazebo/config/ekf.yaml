@@ -1,0 +1,34 @@
+# robot_localization EKF: fuses wheel odometry and the IMU into a better odom -> base_footprint.
+# Wheels measure distance well but slip when the skid-steer turns, so their heading drifts
+# (tested: 178 m off after a 5.7 km drive). The IMU measures heading directly, so the EKF takes
+# speed from the wheels and heading from the IMU.
+ekf_filter_node:
+  ros__parameters:
+    use_sim_time: true
+    frequency: 50.0
+    two_d_mode: true              # TUAH drives on the ground: ignore z, roll and pitch
+    publish_tf: true              # publishes odom -> base_footprint (Gazebo's DiffDrive TF is no longer bridged)
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_footprint
+    base_link_frame_output: base_footprint   # this version publishes TF to this frame (default base_link)
+    world_frame: odom
+
+    # Each config is 15 true/false values:
+    #   x, y, z,  roll, pitch, yaw,  vx, vy, vz,  vroll, vpitch, vyaw,  ax, ay, az
+    odom0: /odom                  # wheel odometry: forward and sideways speed only
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, false,
+                   false, false, false]
+
+    imu0: /imu                    # IMU: heading and turn rate
+    imu0_config: [false, false, false,
+                  false, false, true,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_relative: true           # heading starts at 0 where TUAH spawns (same as the wheel odometry)
+    imu0_remove_gravitational_acceleration: true

@@ -2,7 +2,7 @@ from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription, SetEnvironmentVariable
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, PathJoinSubstitution
-from launch_ros.actions import Node
+from launch_ros.actions import LifecycleNode, Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
@@ -43,7 +43,13 @@ def generate_launch_description():
         Node(package='ros_gz_bridge', executable='parameter_bridge',
              parameters=[{'config_file': bridge_file, 'use_sim_time': True}]),
 
-        # 6. RViz
+        # 6. EKF: wheel odometry + IMU -> odom -> base_footprint (better heading than the wheels alone)
+        LifecycleNode(package='robot_localization', executable='ekf_node', name='ekf_filter_node', namespace='',
+                      autostart=True,  # robot_localization is a lifecycle node: configure + activate it
+                     
+             parameters=[PathJoinSubstitution([gz, 'config', 'ekf.yaml'])]),
+
+        # 7. RViz
         Node(package='rviz2', executable='rviz2', arguments=['-d', rviz_file],
              parameters=[{'use_sim_time': True}]),
     ])

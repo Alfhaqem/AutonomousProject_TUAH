@@ -32,7 +32,7 @@ install(DIRECTORY models/
   DESTINATION share/${PROJECT_NAME}/models/)
 
 # Install launch files and bridge config
-install(DIRECTORY launch config
+install(DIRECTORY launch config maps
   DESTINATION share/${PROJECT_NAME})
  
 ament_package()

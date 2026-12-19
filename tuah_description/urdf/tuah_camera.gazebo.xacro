@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<!-- Gazebo control for the camera pan joint (the moving part, brief Tasks 1 and 4).
+     ROS /camera_pan (std_msgs/Float64, radians) -> bridge -> Gazebo camera_pan -> this plugin -> joint turns.
+     The camera sensor sits on camera_link, which is fixed to camera_head, so the picture turns with the head. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <gazebo>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>camera_pan_joint</joint_name>
+      <topic>camera_pan</topic>
+      <initial_position>0.0</initial_position>
+      <!-- Velocity mode: joint speed = p_gain x angle error, capped at 1 rad/s. No force tuning needed. -->
+      <use_velocity_commands>true</use_velocity_commands>
+      <p_gain>3.0</p_gain>
+      <cmd_max>1.0</cmd_max>
+      <cmd_min>-1.0</cmd_min>
+    </plugin>
+  </gazebo>
+</robot>
