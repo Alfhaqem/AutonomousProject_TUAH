@@ -1,5 +1,5 @@
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription, SetEnvironmentVariable
+from launch.actions import IncludeLaunchDescription, SetEnvironmentVariable, TimerAction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, PathJoinSubstitution
 from launch_ros.actions import LifecycleNode, Node
@@ -44,10 +44,11 @@ def generate_launch_description():
              parameters=[{'config_file': bridge_file, 'use_sim_time': True}]),
 
         # 6. EKF: wheel odometry + IMU -> odom -> base_footprint (better heading than the wheels alone)
-        LifecycleNode(package='robot_localization', executable='ekf_node', name='ekf_filter_node', namespace='',
-                      autostart=True,  # robot_localization is a lifecycle node: configure + activate it
-                     
-             parameters=[PathJoinSubstitution([gz, 'config', 'ekf.yaml'])]),
+        #    Started 8 s late: if it starts before Gazebo's /clock flows it can hang on "Waiting for clock to start..."
+        TimerAction(period=8.0, actions=[
+            LifecycleNode(package='robot_localization', executable='ekf_node', name='ekf_filter_node', namespace='',
+                          autostart=True,  # robot_localization is a lifecycle node: configure + activate it
+                          parameters=[PathJoinSubstitution([gz, 'config', 'ekf.yaml'])])]),
 
         # 7. RViz
         Node(package='rviz2', executable='rviz2', arguments=['-d', rviz_file],

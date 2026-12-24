@@ -810,6 +810,9 @@ for n_, (t, pts) in dways.items():
             a += 1.2
 add_object('road markings', bm, C['Markings'], MAT['paint'])
 
+# drivable roads (centre line + width) for the Nav2 map: the LiDAR rarely sees the open road surface
+features['roads'] = [{'w': ROAD_WIDTH[kind], 'pts': [[round(v, 2) for v in local(p)] for p in pts]}
+                     for kind, pts in roads if kind not in ('track', 'footway', 'path')]
 with open(os.path.join(HERE, 'road_features.json'), 'w') as f:  # for the Nav2 map: all below the LiDAR
     json.dump(features, f)
 
