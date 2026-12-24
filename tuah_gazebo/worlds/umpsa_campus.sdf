@@ -13,6 +13,17 @@
     <render_engine>ogre2</render_engine>
     </plugin>
     <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
+    <plugin filename="gz-sim-navsat-system" name="gz::sim::systems::NavSat"/>
+
+    <!-- Where the world origin is on Earth (road beside Pusat Keselamatan), for GPS -->
+    <spherical_coordinates>
+      <surface_model>EARTH_WGS84</surface_model>
+      <world_frame_orientation>ENU</world_frame_orientation>
+      <latitude_deg>3.5478545</latitude_deg>
+      <longitude_deg>103.4340008</longitude_deg>
+      <elevation>0</elevation>
+      <heading_deg>0</heading_deg>
+    </spherical_coordinates>
 
     <!-- 2 ms physics step (default is 1 ms): half the physics work, still stable for a 300 kg robot -->
     <physics name="2ms" type="dart">

@@ -1,0 +1,34 @@
+patrol:                          # must match the node name
+  ros__parameters:
+    mode: follow_route           # or nav2
+    route_file: patrol_route.json # in the package's config folder
+    spawn_x: -973.2              # world coordinates, same as gazebo.launch.py
+    spawn_y: -617.4
+    spawn_yaw: 0.393
+    laps: 5                      # 0 = forever
+    cruise_speed: 1.5            # m/s on straight road
+    turn_speed: 0.6              # m/s before a sharp bend
+    lookahead: 4.0               # m, pure pursuit
+    arrive_tolerance: 0.4        # m, "at the checkpoint"
+    stop_gap: 2.0                # m, bumper to obstacle
+    bumper_from_lidar: 1.65      # m
+    half_width: 0.85             # m
+    side_margin: 0.3             # m
+    resume_after: 2.0            # s the road must stay clear
+    look_angles: [1.2, -1.2, 0.0]  # rad: left, right, ahead
+    look_time: 3.0               # s per angle
+
+    # pure pursuit
+    lookahead_bend: 3.0          # m, in a bend (shorter = cuts the corner less)
+    bend_distance: 15.0          # m, how far ahead to look for bends
+    bend_angle: 0.5              # rad, a bend sharper than this needs turn_speed
+    turn_start: 1.2              # rad, target further to the side than this: turn on the spot
+    turn_end: 0.2                # rad, ... until TUAH faces it this well
+    turn_rate: 0.6               # rad/s on the spot
+    slow_distance: 10.0          # m before a stop to start slowing down
+    creep_speed: 0.3             # m/s, slowest approach
+    data_timeout: 1.0            # s without a position or LiDAR message: stop
+
+    # obstacle stop
+    lidar_x: -0.142              # m, LiDAR is this far behind TUAH's centre
+    braking: 1.0                 # m/s2, assumed when stopping for an obstacle

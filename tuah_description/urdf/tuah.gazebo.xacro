@@ -100,6 +100,25 @@
     </sensor>
   </gazebo>
 
+  <!-- RTK GPS: 10 Hz, 2 cm noise. Gazebo wants the noise in degrees: 0.02 m / 111 000 m per degree -->
+  <gazebo reference="base_link">
+    <sensor name="gps" type="navsat">
+      <topic>gps/fix</topic>
+      <update_rate>10</update_rate>
+      <always_on>true</always_on>
+      <navsat>
+        <position_sensing>
+          <horizontal>
+            <noise type="gaussian">
+              <mean>0.0</mean>
+              <stddev>0.00000018</stddev>
+            </noise>
+          </horizontal>
+        </position_sensing>
+      </navsat>
+    </sensor>
+  </gazebo>
+
   <!-- IMU: 100 Hz -->
   <gazebo reference="imu_link">
     <sensor name="imu" type="imu">

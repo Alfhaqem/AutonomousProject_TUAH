@@ -32,3 +32,10 @@ ekf_filter_node:
                   false, false, false]
     imu0_relative: true           # heading starts at 0 where TUAH spawns (same as the wheel odometry)
     imu0_remove_gravitational_acceleration: true
+
+    pose0: /gps/pose              # RTK GPS: position (x, y), corrects the sideways slip in turns
+    pose0_config: [true,  true,  false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]

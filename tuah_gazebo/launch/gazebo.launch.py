@@ -50,7 +50,13 @@ def generate_launch_description():
                           autostart=True,  # robot_localization is a lifecycle node: configure + activate it
                           parameters=[PathJoinSubstitution([gz, 'config', 'ekf.yaml'])])]),
 
-        # 7. RViz
+        # 7. GPS latitude/longitude -> x, y in the odom frame, for the EKF
+        Node(package='tuah_gazebo', executable='gps_to_odom.py',
+             parameters=[{'origin_lat': 3.5478545, 'origin_lon': 103.4340008,   # same as umpsa_campus.sdf
+                          'spawn_x': -973.2, 'spawn_y': -617.4, 'spawn_yaw': 0.393,
+                          'stddev': 0.02}]),
+
+        # 8. RViz
         Node(package='rviz2', executable='rviz2', arguments=['-d', rviz_file],
              parameters=[{'use_sim_time': True}]),
     ])

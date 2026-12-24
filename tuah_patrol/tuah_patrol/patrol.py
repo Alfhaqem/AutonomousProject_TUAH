@@ -1,0 +1,269 @@
+"""TUAH patrol node: drives the checkpoint loop and looks around at each stop."""
+from collections import deque
+import json
+import math
+import os
+import time
+
+from ament_index_python.packages import get_package_share_directory
+from geometry_msgs.msg import PoseStamped, Twist
+from nav_msgs.msg import Odometry, Path
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
+from rclpy.signals import SignalHandlerOptions
+from sensor_msgs.msg import LaserScan
+from std_msgs.msg import Float64, String
+
+
+class PatrolNode(Node):
+
+    def __init__(self):
+        # every value in patrol.yaml becomes a parameter, so there are no numbers in the code
+        super().__init__('patrol', automatically_declare_parameters_from_overrides=True)
+        self.load_route()
+        self.half_strip = self.p('half_width') + self.p('side_margin')
+        self.pose = None    # (x, y, yaw) in the odom frame; None until the first message
+        self.index = 0      # how far along the route TUAH is
+        self.leg = 0        # which stop TUAH is driving to
+        self.turning = False
+        self.state = 'DRIVING'
+        self.scan_time = None
+        self.ahead = deque([math.inf] * 3, maxlen=3)    # nearest obstacle ahead, last 3 scans
+        self.blocked_time = -math.inf                   # when the road was last blocked
+
+        self.create_subscription(Odometry, '/odometry/filtered', self.on_odom, 10)
+        self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
+        # transient local = RViz still gets the route if it subscribes late (like /map)
+        self.route_pub = self.create_publisher(
+            Path, '/patrol_route', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.publish_route()
+        self.cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
+        self.pan_pub = self.create_publisher(Float64, '/camera_pan', 10)
+        self.status_pub = self.create_publisher(String, '/patrol_status', 10)
+        self.create_timer(0.1, self.tick)
+        self.create_timer(1.0, self.report)
+
+    def p(self, name):
+        """Read one parameter."""
+        return self.get_parameter(name).value
+
+    def load_route(self):
+        path = os.path.join(get_package_share_directory('tuah_patrol'), 'config', self.p('route_file'))
+        with open(path) as f:
+            data = json.load(f)
+        one_lap = [self.world_to_odom(x, y) for x, y in data['route']]
+        start, end = data['loop']       # the same place on the big roundabout, on the way in and out
+        # all laps as one long route: every lap but the last goes back to 'start' instead of the gate
+        laps = self.p('laps')
+        self.route, self.stops = [], []         # a stop = (name, route index, lap)
+        for lap in range(1, laps + 1):
+            first = 0 if lap == 1 else start
+            last = len(one_lap) if lap == laps else end
+            shift = len(self.route) - first
+            self.stops += [(name, i + shift, lap) for name, i in data['stops'] if first <= i < last]
+            self.route += one_lap[first:last]
+        # metres driven when TUAH reaches each route point
+        self.metres = [0.0]
+        for a, b in zip(self.route, self.route[1:]):
+            self.metres.append(self.metres[-1] + math.dist(a, b))
+        self.get_logger().info(f'{laps} laps, {self.metres[-1] / 1000:.1f} km, {len(self.stops)} stops')
+
+    def world_to_odom(self, x, y):
+        dx, dy = x - self.p('spawn_x'), y - self.p('spawn_y')
+        c, s = math.cos(self.p('spawn_yaw')), math.sin(self.p('spawn_yaw'))
+        return dx * c + dy * s, -dx * s + dy * c
+
+    def publish_route(self):
+        msg = Path()
+        msg.header.frame_id = 'odom'
+        for x, y in self.route:
+            ps = PoseStamped()
+            ps.header.frame_id = 'odom'
+            ps.pose.position.x, ps.pose.position.y = x, y
+            ps.pose.orientation.w = 1.0
+            msg.poses.append(ps)
+        self.route_pub.publish(msg)
+
+    def on_odom(self, msg):
+        pos, q = msg.pose.pose.position, msg.pose.pose.orientation
+        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
+        self.pose = (pos.x, pos.y, yaw)
+        self.pose_time = time.monotonic()
+        self.update_index()
+
+    def on_scan(self, scan):
+        """Save the distance to the nearest thing on the strip of road TUAH is about to drive."""
+        if self.pose is None:
+            return
+        x0, y0, yaw = self.pose
+        c, s = math.cos(yaw), math.sin(yaw)
+        reach = self.room(self.p('cruise_speed'))       # farther away does not matter yet
+        # the strip follows the route, so a wall beside a curve does not stop TUAH
+        path = [(x0, y0)] + self.look_ahead(reach + 2.0)[1:]
+        bumper = self.p('bumper_from_lidar')
+        nearest = math.inf
+        for i, r in enumerate(scan.ranges):
+            if not scan.range_min < r < scan.range_max:     # inf = nothing there
+                continue
+            a = scan.angle_min + i * scan.angle_increment
+            x, y = r * math.cos(a), r * math.sin(a)         # x ahead of the LiDAR, y to the left
+            if not bumper < x < min(reach, nearest):        # beside or behind TUAH is not in the way
+                continue
+            fx = x + self.p('lidar_x')                      # LiDAR -> TUAH -> odom frame
+            point = (x0 + fx * c - y * s, y0 + fx * s + y * c)
+            if any(self.distance(point, p, q) < self.half_strip for p, q in zip(path, path[1:])):
+                nearest = x
+        self.ahead.append(nearest)
+        self.scan_time = time.monotonic()
+
+    @staticmethod
+    def distance(point, a, b):
+        """Distance from a point to the line piece a-b."""
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        t = ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / ((dx * dx + dy * dy) or 1)
+        t = max(0.0, min(1.0, t))
+        return math.dist(point, (a[0] + t * dx, a[1] + t * dy))
+
+    def room(self, speed):
+        """Distance from the LiDAR that must be free at this speed: bumper + gap + braking."""
+        return self.p('bumper_from_lidar') + self.p('stop_gap') + speed ** 2 / (2 * self.p('braking'))
+
+    def road_blocked(self, speed):
+        """Say whether something is too close ahead for this speed, or was less than resume_after ago."""
+        # max = all 3 scans must see it, so one bad scan does not stop TUAH
+        # shortcut: not checked while turning on the spot (speed 0), add a circle check if people stand that close
+        if speed > 0 and max(self.ahead) < self.room(speed):
+            self.blocked_time = time.monotonic()
+        return time.monotonic() - self.blocked_time < self.p('resume_after')
+
+    def update_index(self):
+        """Nearest route point, only forwards and not past the next stop (the way back is beside the way in)."""
+        ahead = range(self.index, min(self.index + 10, self.stops[self.leg][1] + 1))
+        self.index = min(ahead, key=lambda i: math.dist(self.pose[:2], self.route[i]))
+
+    def look_ahead(self, distance):
+        """Return the route points within this distance along the route, up to the next stop."""
+        points, total = [self.route[self.index]], 0.0
+        for i in range(self.index + 1, self.stops[self.leg][1] + 1):
+            total += math.dist(self.route[i - 1], self.route[i])
+            points.append(self.route[i])
+            if total >= distance:
+                break
+        return points
+
+    def angle_to(self, point):
+        """Angle from TUAH's nose to a point: + is left, - is right."""
+        x, y, yaw = self.pose
+        a = math.atan2(point[1] - y, point[0] - x) - yaw
+        return math.atan2(math.sin(a), math.cos(a))     # wrap to -pi .. pi
+
+    def bend_ahead(self):
+        """Largest change of the route's direction in the next bend_distance metres."""
+        pts = self.look_ahead(self.p('bend_distance'))
+        dirs = [math.atan2(b[1] - a[1], b[0] - a[0]) for a, b in zip(pts, pts[1:])]
+        return max((abs(math.atan2(math.sin(d - dirs[0]), math.cos(d - dirs[0]))) for d in dirs), default=0.0)
+
+    def arrived(self):
+        stop = self.route[self.stops[self.leg][1]]
+        if self.index < self.stops[self.leg][1]:
+            return False
+        passed = abs(self.angle_to(stop)) > math.pi / 2 and not self.turning
+        return math.dist(self.pose[:2], stop) < self.p('arrive_tolerance') or passed
+
+    def pursuit_cmd(self):
+        """Pure pursuit: steer along the arc that passes through a point lookahead metres ahead."""
+        bend = self.bend_ahead() > self.p('bend_angle')
+        # in a bend look less far ahead, so TUAH does not cut the corner over the kerb
+        target = self.look_ahead(self.p('lookahead_bend' if bend else 'lookahead'))[-1]
+        alpha = self.angle_to(target)
+        cmd = Twist()
+
+        # target far to the side or behind: stop and turn on the spot until TUAH faces it
+        if abs(alpha) > self.p('turn_start'):
+            self.turning = True
+        elif abs(alpha) < self.p('turn_end'):
+            self.turning = False
+        if self.turning:
+            cmd.angular.z = math.copysign(self.p('turn_rate'), alpha)
+            return cmd
+
+        v = self.p('turn_speed' if bend else 'cruise_speed')
+        to_stop = math.dist(self.pose[:2], self.route[self.stops[self.leg][1]])
+        v = min(v, max(self.p('creep_speed'), self.p('cruise_speed') * to_stop / self.p('slow_distance')))
+        cmd.linear.x = v
+        w = 2 * v * math.sin(alpha) / max(math.dist(self.pose[:2], target), 1.0)
+        cmd.angular.z = max(-1.0, min(1.0, w))      # DiffDrive's limit
+        return cmd
+
+    def tick(self):
+        """Run 10 times a second: decide what to do now."""
+        if self.pose is None or self.scan_time is None:
+            return
+        if time.monotonic() - min(self.pose_time, self.scan_time) > self.p('data_timeout'):
+            self.get_logger().warning('no position or no LiDAR: stopping', throttle_duration_sec=2.0)
+            self.cmd_pub.publish(Twist())       # never drive blind
+            return
+        if self.state in ('DRIVING', 'BLOCKED') and self.arrived():
+            self.state = 'AT_CHECKPOINT'
+            self.look_start = time.monotonic()
+            name, i, _ = self.stops[self.leg]
+            self.get_logger().info(f'arrived at {name}, {math.dist(self.pose[:2], self.route[i]):.2f} m off')
+        if self.state == 'AT_CHECKPOINT':
+            self.look_around()
+        cmd = Twist()                           # zero = stand still
+        if self.state in ('DRIVING', 'BLOCKED'):
+            wanted = self.pursuit_cmd()
+            state = 'BLOCKED' if self.road_blocked(wanted.linear.x) else 'DRIVING'
+            if state != self.state:
+                gap = self.ahead[-1] - self.p('bumper_from_lidar')
+                self.get_logger().info(f'{state}: nearest thing ahead is {gap:.1f} m from the bumper')
+                self.state = state
+            if state == 'DRIVING':
+                cmd = wanted
+        self.cmd_pub.publish(cmd)
+
+    def look_around(self):
+        """Point the camera at each look angle for look_time seconds, then go to the next stop."""
+        angles = self.p('look_angles')
+        i = int((time.monotonic() - self.look_start) / self.p('look_time'))
+        if i < len(angles):
+            self.pan_pub.publish(Float64(data=angles[i]))
+        elif self.leg + 1 < len(self.stops):
+            self.leg += 1
+            self.state = 'DRIVING'
+            self.get_logger().info(f'next stop: {self.stops[self.leg][0]}')
+        else:
+            self.state = 'DONE'
+            self.get_logger().info('patrol finished')
+
+    def report(self):
+        if self.pose is None or self.scan_time is None:
+            self.get_logger().info('waiting for /odometry/filtered and /scan ...')
+            return
+        name, i, lap = self.stops[self.leg]
+        off = math.dist(self.pose[:2], self.route[self.index])
+        status = (f"lap {lap}/{self.p('laps')} | to {name} | {self.state} | "
+                  f'{self.metres[i] - self.metres[self.index]:.0f} m left')
+        self.status_pub.publish(String(data=status))
+        self.get_logger().info(f'{status} | {off:.1f} m from the route')
+
+
+def main(args=None):
+    # we handle Ctrl+C ourselves, so there is still time to stop TUAH
+    rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+    node = PatrolNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.cmd_pub.publish(Twist())       # DiffDrive keeps the last command: send a stop
+        node.pan_pub.publish(Float64())     # camera ahead
+        time.sleep(0.2)
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

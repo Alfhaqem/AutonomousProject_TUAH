@@ -31,6 +31,10 @@ install(DIRECTORY worlds/
 install(DIRECTORY models/
   DESTINATION share/${PROJECT_NAME}/models/)
 
+# Install the GPS node
+install(PROGRAMS scripts/gps_to_odom.py
+  DESTINATION lib/${PROJECT_NAME})
+
 # Install launch files and bridge config
 install(DIRECTORY launch config maps
   DESTINATION share/${PROJECT_NAME})
