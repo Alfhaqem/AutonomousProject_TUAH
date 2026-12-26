@@ -391,11 +391,11 @@ Visualization Manager:
       - Angle: 0
         Class: rviz_default_plugins/TopDownOrtho
         Name: Whole campus
-        Scale: 0.42
+        Scale: 0.35
         Target Frame: odom
         Value: TopDownOrtho (rviz_default_plugins)
-        X: 540
-        Y: 208
+        X: 577
+        Y: -243
 Window Geometry:
   Displays:
     collapsed: false

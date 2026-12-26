@@ -1,12 +1,12 @@
 /**:                             # every tuah_patrol node gets these
   ros__parameters:
     mode: follow_route           # or nav2
-    route_file: patrol_route.json # in the package's config folder
+    route_file: patrol_route_north.json  # in the package's config folder; the launch file sets it with route:=
     spawn_x: -973.2              # world coordinates, same as gazebo.launch.py
     spawn_y: -617.4
     spawn_yaw: 0.393
     laps: 5                      # full loops, 1 or more
-    cruise_speed: 1.5            # m/s on straight road
+    cruise_speed: 2.0            # m/s on straight road; at 2.8 TUAH can climb the kerb before Canselori
     turn_speed: 0.6              # m/s before a sharp bend
     lookahead: 4.0               # m, pure pursuit
     arrive_tolerance: 0.4        # m, "at the checkpoint"

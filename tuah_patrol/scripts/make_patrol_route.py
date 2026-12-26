@@ -1,8 +1,7 @@
-"""Build the patrol route: gate -> Canselori -> library -> gate, in the left lane.
+"""Build a patrol route: gate -> checkpoints -> gate, in the left lane.
 
-Usage: python3 make_patrol_route.py ../../map_campus.osm ../../tuah_gazebo/maps/campus_nav.png \
-                                    ../../tuah_gazebo/models/umpsa_pekan/meshes/buildings.stl \
-                                    ../config/patrol_route.json
+Usage: python3 make_patrol_route.py north ../config/patrol_route_north.json
+       python3 make_patrol_route.py south ../config/patrol_route_south.json
 A* on the OSM road graph (one-way rules respected). Each checkpoint is a real point on the route.
 At the gate a divider separates the two carriageways, so extra laps repeat the part between the
 two 'loop' indices (it starts and ends at the same point of the big roundabout).
@@ -10,21 +9,30 @@ two 'loop' indices (it starts and ends at the same point of the big roundabout).
 import heapq
 import json
 import math
+import os
 import sys
 import xml.etree.ElementTree as ET
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-OSM, MAP, BUILDINGS, OUT = sys.argv[1:5]
+ROUTES = {      # checkpoint -> the building in world coordinates; the stop is on the nearest road
+    'north': [('Pusat Canselori', (-583.3, -380.0)), ('Perpustakaan', (-308.9, -560.4))],
+    'south': [('Dewan Serbaguna', (-417, -732)), ('FTKEE', (-379, -932)), ('FTKMA', (-306, -1138)),
+              ('FTKPM', (-113, -1036)), ('Pusat Keselamatan', (8, 17))],
+}
+STOPS, OUT = ROUTES[sys.argv[1]], sys.argv[2]
+REPO = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..')
+OSM = os.path.join(REPO, 'map_campus.osm')
+FEATURES = os.path.join(REPO, 'blender', 'road_features.json')      # roads, dividers, islands, kerbs
+BUILDINGS = os.path.join(REPO, 'tuah_gazebo', 'models', 'umpsa_pekan', 'meshes', 'buildings.stl')
 WIDTH = {'tertiary': 8, 'unclassified': 7, 'residential': 6, 'service': 5}   # same as build_campus.py
 SPAWN = (-973.2, -617.4)
 YAW = 0.393
-STOPS = [('Pusat Canselori', (-583.3, -380.0)), ('Perpustakaan', (-308.9, -560.4))]
 STEP = 2.0          # m between route points
 CLEARANCE = 1.2     # m from the route to the nearest kerb (TUAH's half width is 0.85)
 WALL_CLEARANCE = 1.5    # m to a wall: outside the strip where the patrol node stops (1.15 m)
-RES, ORIGIN = 0.2, (-12.662, -209.301)   # campus_nav.yaml
+RES = 0.2           # m per pixel of the road picture
 
 # --- OSM road graph in world coordinates (origin = road beside Pusat Keselamatan) ---
 root = ET.parse(OSM).getroot()
@@ -94,11 +102,14 @@ insert('gate_in', SPAWN, YAW)
 insert('gate_out', SPAWN, YAW + math.pi)
 for name, p in STOPS:
     insert(name, p)
-leg1, leg2, leg3 = astar('gate_in', STOPS[0][0]), astar(STOPS[0][0], STOPS[1][0]), astar(STOPS[1][0], 'gate_out')
-join = next(n for n in leg3 if n in leg1)       # where the way home meets the way out: the roundabout
-nodes = leg1 + leg2[1:] + leg3[1:]
-at = {'loop0': leg1.index(join), 'loop1': len(leg1) + len(leg2) - 2 + leg3.index(join),
-      STOPS[0][0]: len(leg1) - 1, STOPS[1][0]: len(leg1) + len(leg2) - 2, 'end': len(nodes) - 1}
+names = ['gate_in', *(name for name, _ in STOPS), 'gate_out']
+legs = [astar(a, c) for a, c in zip(names, names[1:])]
+join = next(n for n in legs[-1] if n in legs[0])    # where the way home meets the way out: the roundabout
+nodes, at = legs[0][:1], []                         # at = position of every stop in nodes
+for leg in legs:
+    nodes += leg[1:]
+    at.append(len(nodes) - 1)
+loop = [legs[0].index(join), at[-2] + legs[-1].index(join)]
 
 # --- a point every STEP metres, with the offset to the left lane ---
 pts, off, idx = [P[nodes[0]]], [0.0], {0: 0}
@@ -109,10 +120,10 @@ for k, (u, v) in enumerate(zip(nodes, nodes[1:])):
         pts.append((a[0] + (c[0] - a[0]) * i / n, a[1] + (c[1] - a[1]) * i / n))
         off.append(min(w / 4, w / 2 - 1.3))
     idx[k + 1] = len(pts) - 1
-at = {name: idx[k] for name, k in at.items()}
+at, loop = [idx[k] for k in at], [idx[k] for k in loop]
 
 pts, off, N = np.array(pts), np.array(off), len(pts)
-stops = [0, at[STOPS[0][0]], at[STOPS[1][0]], at['end']]
+stops = [0, *at]
 turns = [i for i in range(1, N - 1) if np.dot(pts[i] - pts[i - 1], pts[i + 1] - pts[i]) < 0]    # U-turns
 
 # Drive in the middle of the road at checkpoints (error < 1 m) and U-turns (room to turn on the spot).
@@ -125,16 +136,45 @@ for s in turns:     # the direction jumps by 180 deg here: use one side only
 length = np.hypot(seg[:, 0], seg[:, 1])
 left = np.stack([-seg[:, 1], seg[:, 0]], 1) / np.where(length > 0, length, 1)[:, None]
 
-img = np.array(Image.open(MAP).convert('L')) > 250      # True = road
 cy, cx = np.mgrid[-10:11, -10:11]
 radius = np.hypot(cx, cy) * RES
 
 
-def pixel(p):
+def to_odom(p):
     dx, dy = p[0] - SPAWN[0], p[1] - SPAWN[1]
-    x = math.cos(YAW) * dx + math.sin(YAW) * dy
-    y = -math.sin(YAW) * dx + math.cos(YAW) * dy
-    return int((x - ORIGIN[0]) / RES), int(img.shape[0] - (y - ORIGIN[1]) / RES)
+    return math.cos(YAW) * dx + math.sin(YAW) * dy, -math.sin(YAW) * dx + math.cos(YAW) * dy
+
+
+# picture of the roads around the route: white = road, black = off the road, dividers, islands and kerbs
+odom = np.array([to_odom(p) for p in pts])
+ORIGIN = np.array([-12.662, -209.301])              # same pixel grid as campus_nav.png
+ORIGIN += np.floor((odom.min(0) - 20 - ORIGIN) / RES) * RES
+W, H = (np.ceil((odom.max(0) + 20 - ORIGIN) / RES)).astype(int)
+
+
+def pixel(p):
+    x, y = to_odom(p)
+    return int((x - ORIGIN[0]) / RES), int(H - (y - ORIGIN[1]) / RES)
+
+
+def exact(p):
+    x, y = to_odom(p)
+    return (x - ORIGIN[0]) / RES, H - (y - ORIGIN[1]) / RES
+
+
+with open(FEATURES) as f:
+    features = json.load(f)
+img = Image.new('L', (int(W), int(H)), 0)
+draw = ImageDraw.Draw(img)
+for road in features['roads']:
+    px, w = [exact(p) for p in road['pts']], road['w'] / RES
+    draw.line(px, fill=255, width=round(w))
+    for x, y in px:                                 # round joints so bends have no gaps
+        draw.ellipse((x - w / 2, y - w / 2, x + w / 2, y + w / 2), fill=255)
+for kind in ('dividers', 'islands', 'kerbs'):
+    for poly in features[kind]:
+        draw.polygon([exact(p) for p in poly], fill=0, outline=0)
+img = np.array(img) > 0
 
 
 def clearance(p, free=img):
@@ -172,10 +212,10 @@ lane = pts + left * off[:, None]
 
 clear = np.array([clearance(p) for p in lane])
 total = np.hypot(*np.diff(lane, axis=0).T).sum()
-print(f'{N} points, {total:.0f} m, U-turns at {turns}, stops at {stops[1:]}, loop {at["loop0"]}-{at["loop1"]}')
+print(f'{N} points, {total:.0f} m, U-turns at {turns}, stops at {stops[1:]}, loop {loop}')
 print(f'offset {off.min():.2f}-{off.max():.2f} m, clearance min {clear.min():.2f} m, '
       f'{(clear < 1.0).sum()} points under 1 m')
 print(f'walls: {min(clearance(p, walls) for p in lane):.2f} m or more away')
 json.dump({'route': [[round(float(x), 2), round(float(y), 2)] for x, y in lane],
-           'stops': [[STOPS[0][0], stops[1]], [STOPS[1][0], stops[2]], ['Main gate (exit side)', stops[3]]],
-           'loop': [at['loop0'], at['loop1']]}, open(OUT, 'w'))
+           'stops': [[name, i] for name, i in zip([*names[1:-1], 'Main gate (exit side)'], at)],
+           'loop': loop}, open(OUT, 'w'))
