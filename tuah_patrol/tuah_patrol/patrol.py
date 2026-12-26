@@ -3,6 +3,7 @@ from collections import deque
 import json
 import math
 import os
+import signal
 import time
 
 from action_msgs.msg import GoalStatus
@@ -327,6 +328,7 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
+        signal.signal(signal.SIGINT, signal.SIG_IGN)    # ros2 launch sends Ctrl+C twice: finish the first
         node.stop()
         node.destroy_node()
         rclpy.try_shutdown()

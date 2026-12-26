@@ -29,7 +29,10 @@ setup(
     },
     entry_points={
         'console_scripts': [
-            'patrol = tuah_patrol.patrol:main'
+            'patrol = tuah_patrol.patrol:main',
+            'patrol_logger = tuah_patrol.patrol_logger:main',
+            'route_markers = tuah_patrol.route_markers:main',
+            'patrol_alerts = tuah_patrol.patrol_alerts:main',
         ],
     },
 )

@@ -257,6 +257,51 @@ Visualization Manager:
         Transport Override: ""
         Value: /camera/image_raw
       Value: true
+    - Alpha: 1
+      Class: rviz_default_plugins/Path
+      Color: 60; 140; 255
+      Enabled: true
+      Line Style: Lines
+      Line Width: 0.03
+      Name: Patrol route
+      Pose Style: None
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /patrol_route
+      Value: true
+    - Alpha: 1
+      Class: rviz_default_plugins/Path
+      Color: 255; 220; 0
+      Enabled: true
+      Line Style: Billboards
+      Line Width: 2.0
+      Name: Driven trail
+      Pose Style: None
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /patrol_trail
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Checkpoints
+      Namespaces:
+        {}
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /patrol_markers
+      Value: true
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
@@ -343,6 +388,14 @@ Visualization Manager:
         Target Frame: base_footprint
         Value: Orbit (rviz)
         Yaw: 1.6203913688659668
+      - Angle: 0
+        Class: rviz_default_plugins/TopDownOrtho
+        Name: Whole campus
+        Scale: 0.42
+        Target Frame: odom
+        Value: TopDownOrtho (rviz_default_plugins)
+        X: 540
+        Y: 208
 Window Geometry:
   Displays:
     collapsed: false

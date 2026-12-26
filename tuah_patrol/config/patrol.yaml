@@ -1,4 +1,4 @@
-patrol:                          # must match the node name
+/**:                             # every tuah_patrol node gets these
   ros__parameters:
     mode: follow_route           # or nav2
     route_file: patrol_route.json # in the package's config folder
@@ -16,8 +16,21 @@ patrol:                          # must match the node name
     side_margin: 0.3             # m
     resume_after: 2.0            # s the road must stay clear
     look_angles: [1.2, -1.2, 0.0]  # rad: left, right, ahead
-    look_time: 3.0               # s per angle
+    look_time: 4.0               # s per angle
+    
+    # patrol_logger
+    log_dir: ~/tuah_ws/logs      # one new folder per run
 
+    # route_markers
+    name_height: 15.0            # m above the road
+    name_size: 20.0              # m, big enough to read with the whole campus in view
+
+    # patrol_alerts
+    blocked_time: 10.0           # s standing still while it should be driving
+    off_route_limit: 4.0         # m from the route
+    tilt_limit: 5.0              # degrees, the ground along the route is 4.3 at most
+    alert_cooldown: 30.0         # s before the same alert is sent again
+    
     # pure pursuit
     lookahead_bend: 3.0          # m, in a bend (shorter = cuts the corner less)
     bend_distance: 15.0          # m, how far ahead to look for bends
