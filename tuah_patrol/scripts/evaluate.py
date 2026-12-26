@@ -185,7 +185,7 @@ ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.17), ncols=2)
 save(fig, 'error_vs_distance.png')
 
 fig, ax = plt.subplots(figsize=(max(6, 1.2 * len(errors)), 4.5))
-names = [s['name'].split(' (')[0] + (f"\nlap {s['lap']}" if laps > 1 else '') for s in stops]
+names = [s['name'].split(' (')[0].replace(' ', '\n') + (f"\nlap {s['lap']}" if laps > 1 else '') for s in stops]
 bars = ax.bar(range(len(errors)), errors, width=0.35, color=BLUE)
 ax.bar_label(bars, fmt='%.2f', padding=3, color=INK)
 ax.axhline(1.0, color=GREY, lw=1.5, ls=(0, (6, 4)))

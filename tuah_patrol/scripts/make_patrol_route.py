@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 ROUTES = {      # checkpoint -> the building in world coordinates; the stop is on the nearest road
     'north': [('Pusat Canselori', (-583.3, -380.0)), ('Perpustakaan', (-308.9, -560.4))],
     'south': [('Dewan Serbaguna', (-417, -732)), ('FTKEE', (-379, -932)), ('FTKMA', (-306, -1138)),
-              ('FTKPM', (-113, -1036)), ('Pusat Keselamatan', (8, 17))],
+              ('FTKPM', (-113, -1036)), ('Pusat Keselamatan', (-7, 20.5))],     # not beside the building: no room to turn
 }
 STOPS, OUT = ROUTES[sys.argv[1]], sys.argv[2]
 REPO = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..')
@@ -31,6 +31,7 @@ SPAWN = (-973.2, -617.4)
 YAW = 0.393
 STEP = 2.0          # m between route points
 CLEARANCE = 1.2     # m from the route to the nearest kerb (TUAH's half width is 0.85)
+TURN_ROOM = 2.3     # m from a stop to a wall: half TUAH's diagonal (1.73) + arrive_tolerance, to turn on the spot
 WALL_CLEARANCE = 1.5    # m to a wall: outside the strip where the patrol node stops (1.15 m)
 RES = 0.2           # m per pixel of the road picture
 
@@ -216,6 +217,10 @@ print(f'{N} points, {total:.0f} m, U-turns at {turns}, stops at {stops[1:]}, loo
 print(f'offset {off.min():.2f}-{off.max():.2f} m, clearance min {clear.min():.2f} m, '
       f'{(clear < 1.0).sum()} points under 1 m')
 print(f'walls: {min(clearance(p, walls) for p in lane):.2f} m or more away')
+wall_px = np.argwhere(~walls)[:, ::-1]
+for name, i in zip(names[1:], at):
+    room = np.hypot(*(wall_px - pixel(lane[i])).T).min() * RES
+    assert room > TURN_ROOM, f'{name}: wall {room:.1f} m away, no room to turn. Move the stop in ROUTES'
 json.dump({'route': [[round(float(x), 2), round(float(y), 2)] for x, y in lane],
            'stops': [[name, i] for name, i in zip([*names[1:-1], 'Main gate (exit side)'], at)],
            'loop': loop}, open(OUT, 'w'))
