@@ -14,7 +14,8 @@
   <depend>std_msgs</depend>
 
   <exec_depend>tuah_gazebo</exec_depend>
-  <exec_depend>nav2_simple_commander</exec_depend>
+  <depend>nav2_msgs</depend>
+  <depend>action_msgs</depend>
   <exec_depend>ament_index_python</exec_depend>
 
   <test_depend>ament_copyright</test_depend>

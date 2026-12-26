@@ -5,10 +5,13 @@ import math
 import os
 import time
 
+from action_msgs.msg import GoalStatus
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, Twist
+from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import Odometry, Path
 import rclpy
+from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from rclpy.signals import SignalHandlerOptions
@@ -31,6 +34,14 @@ class PatrolNode(Node):
         self.scan_time = None
         self.ahead = deque([math.inf] * 3, maxlen=3)    # nearest obstacle ahead, last 3 scans
         self.blocked_time = -math.inf                   # when the road was last blocked
+
+        # mode nav2: Nav2 drives, this node only sends it the stops as goals
+        self.nav2 = self.p('mode') == 'nav2'
+        self.nav_client = ActionClient(self, NavigateToPose, 'navigate_to_pose')
+        self.goal_sent = False
+        self.goal = None        # the goal Nav2 is driving to now
+        self.goal_left = 0.0    # metres left, from Nav2
+        self.retry_time = 0.0
 
         self.create_subscription(Odometry, '/odometry/filtered', self.on_odom, 10)
         self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
@@ -198,6 +209,9 @@ class PatrolNode(Node):
 
     def tick(self):
         """Run 10 times a second: decide what to do now."""
+        if self.nav2:
+            self.tick_nav2()
+            return
         if self.pose is None or self.scan_time is None:
             return
         if time.monotonic() - min(self.pose_time, self.scan_time) > self.p('data_timeout'):
@@ -205,10 +219,7 @@ class PatrolNode(Node):
             self.cmd_pub.publish(Twist())       # never drive blind
             return
         if self.state in ('DRIVING', 'BLOCKED') and self.arrived():
-            self.state = 'AT_CHECKPOINT'
-            self.look_start = time.monotonic()
-            name, i, _ = self.stops[self.leg]
-            self.get_logger().info(f'arrived at {name}, {math.dist(self.pose[:2], self.route[i]):.2f} m off')
+            self.check_in()
         if self.state == 'AT_CHECKPOINT':
             self.look_around()
         cmd = Twist()                           # zero = stand still
@@ -222,6 +233,63 @@ class PatrolNode(Node):
             if state == 'DRIVING':
                 cmd = wanted
         self.cmd_pub.publish(cmd)
+
+    def check_in(self):
+        """TUAH is at a checkpoint: start looking around."""
+        self.state = 'AT_CHECKPOINT'
+        self.look_start = time.monotonic()
+        name, i, _ = self.stops[self.leg]
+        self.get_logger().info(f'arrived at {name}, {math.dist(self.pose[:2], self.route[i]):.2f} m off')
+
+    def tick_nav2(self):
+        """Send the next stop to Nav2 when TUAH has no goal; Nav2 plans, steers and avoids obstacles."""
+        if self.state == 'AT_CHECKPOINT':
+            self.look_around()
+        elif (self.state == 'DRIVING' and not self.goal_sent and self.pose is not None
+                and time.monotonic() > self.retry_time and self.nav_client.server_is_ready()):
+            i = self.stops[self.leg][1]
+            (x0, y0), (x, y) = self.route[i - 1], self.route[i]
+            yaw = math.atan2(y - y0, x - x0)            # face along the route
+            msg = NavigateToPose.Goal()
+            msg.pose.header.frame_id = 'map'            # map = odom (nav2.launch.py)
+            msg.pose.pose.position.x, msg.pose.pose.position.y = x, y
+            msg.pose.pose.orientation.z, msg.pose.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+            self.goal_sent = True
+            self.nav_client.send_goal_async(msg, self.on_feedback).add_done_callback(self.on_goal_answer)
+
+    def on_feedback(self, msg):
+        self.goal_left = msg.feedback.distance_remaining
+
+    def on_goal_answer(self, future):
+        """Nav2 accepted or refused the goal (it refuses while it is still starting)."""
+        goal = future.result()
+        if not goal.accepted:
+            self.try_again('refused the goal')
+            return
+        self.goal = goal
+        self.get_logger().info(f'Nav2 drives to {self.stops[self.leg][0]}')
+        goal.get_result_async().add_done_callback(self.on_goal_done)
+
+    def on_goal_done(self, future):
+        self.goal = None
+        if future.result().status == GoalStatus.STATUS_SUCCEEDED:
+            self.goal_sent = False
+            self.check_in()
+        else:
+            self.try_again('could not reach the goal')
+
+    def try_again(self, why):
+        self.get_logger().warning(f"Nav2 {why}: trying again in {self.p('nav2_retry'):.0f} s")
+        self.retry_time = time.monotonic() + self.p('nav2_retry')
+        self.goal_sent = False
+
+    def stop(self):
+        """Stop TUAH when the node is closed."""
+        if self.goal is not None:
+            rclpy.spin_until_future_complete(self, self.goal.cancel_goal_async(), timeout_sec=1.0)
+        self.cmd_pub.publish(Twist())           # DiffDrive keeps the last command: send a stop
+        self.pan_pub.publish(Float64())         # camera ahead
+        time.sleep(0.2)
 
     def look_around(self):
         """Point the camera at each look angle for look_time seconds, then go to the next stop."""
@@ -242,11 +310,12 @@ class PatrolNode(Node):
             self.get_logger().info('waiting for /odometry/filtered and /scan ...')
             return
         name, i, lap = self.stops[self.leg]
-        off = math.dist(self.pose[:2], self.route[self.index])
-        status = (f"lap {lap}/{self.p('laps')} | to {name} | {self.state} | "
-                  f'{self.metres[i] - self.metres[self.index]:.0f} m left')
+        left = self.goal_left if self.nav2 else self.metres[i] - self.metres[self.index]
+        status = f"lap {lap}/{self.p('laps')} | to {name} | {self.state} | {left:.0f} m left"
         self.status_pub.publish(String(data=status))
-        self.get_logger().info(f'{status} | {off:.1f} m from the route')
+        if not self.nav2:       # Nav2 plans its own path, so it is not on the route
+            status += f' | {math.dist(self.pose[:2], self.route[self.index]):.1f} m from the route'
+        self.get_logger().info(status)
 
 
 def main(args=None):
@@ -258,9 +327,7 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
-        node.cmd_pub.publish(Twist())       # DiffDrive keeps the last command: send a stop
-        node.pan_pub.publish(Float64())     # camera ahead
-        time.sleep(0.2)
+        node.stop()
         node.destroy_node()
         rclpy.try_shutdown()
 
