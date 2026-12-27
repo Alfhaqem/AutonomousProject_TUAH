@@ -2,7 +2,7 @@ from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription, SetEnvironmentVariable, TimerAction
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, PathJoinSubstitution
-from launch_ros.actions import LifecycleNode, Node
+from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
 
@@ -46,11 +46,10 @@ def generate_launch_description():
         # 6. EKF: wheel odometry + IMU -> odom -> base_footprint (better heading than the wheels alone)
         #    Started 8 s late: if it starts before Gazebo's /clock flows it can hang on "Waiting for clock to start..."
         TimerAction(period=8.0, actions=[
-            LifecycleNode(package='robot_localization', executable='ekf_node', name='ekf_filter_node', namespace='',
-                          autostart=True,  # robot_localization is a lifecycle node: configure + activate it
-                          parameters=[PathJoinSubstitution([gz, 'config', 'ekf.yaml'])])]),
+            Node(package='robot_localization', executable='ekf_node', name='ekf_filter_node',
+                 parameters=[PathJoinSubstitution([gz, 'config', 'ekf.yaml'])])]),
 
-        # 7. GPS latitude/longitude -> x, y in the odom frame, for the EKF
+        # 7. GPS latitude/longitude -> x, y in the odom frame, for the EKF. It also switches the EKF on
         Node(package='tuah_gazebo', executable='gps_to_odom.py',
              parameters=[{'origin_lat': 3.5478545, 'origin_lon': 103.4340008,   # same as umpsa_campus.sdf
                           'spawn_x': -973.2, 'spawn_y': -617.4, 'spawn_yaw': 0.393,

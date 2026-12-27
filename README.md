@@ -17,10 +17,10 @@ The blue line is where TUAH drove on one recorded lap of the south route, 8.1 km
 
 ## What you need
 
-- ROS 2 Lyrical on Ubuntu 26.04, with Gazebo (`gz sim`). This is what we developed and tested on.
+- ROS 2 Lyrical on Ubuntu 26.04, with Gazebo (`gz sim`). This is what we developed and tested on. ROS 2 Jazzy on Ubuntu 24.04 with Gazebo Harmonic also works, see below.
 - A graphics card helps. The campus is large, and Gazebo can freeze on integrated graphics.
 
-We have not tested it on ROS 2 Jazzy with Gazebo Harmonic yet.
+We checked Jazzy in a Docker container without the Gazebo and RViz windows. The packages built, all sensors published, and TUAH drove about 150 m with our patrol node and about 45 m with Nav2. We did not drive a full lap there.
 
 ## Install and build
 
@@ -42,7 +42,7 @@ Run `source ~/tuah_ws/install/setup.bash` in every new terminal.
 ros2 launch tuah_patrol patrol.launch.py laps:=1
 ```
 
-Gazebo and RViz open, and TUAH starts driving by itself once the campus has loaded. If it is still standing at the gate after a minute, press Ctrl+C and launch again. The position filter sometimes hangs at start-up.
+Gazebo and RViz open, and TUAH starts driving by itself once the campus has loaded. If it is still standing at the gate after two minutes, press Ctrl+C and launch again.
 
 Keep `laps:=1` for a demo. The default is 5 laps, which takes about 5 hours.
 

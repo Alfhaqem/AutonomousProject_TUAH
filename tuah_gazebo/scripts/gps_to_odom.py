@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Turn GPS latitude/longitude into x, y in TUAH's odom frame, so the EKF can use it."""
+"""Turn GPS latitude/longitude into x, y in TUAH's odom frame, so the EKF can use it. Also switches the EKF on."""
 import math
 
 from geometry_msgs.msg import PoseWithCovarianceStamped
+from lifecycle_msgs.msg import Transition
+from lifecycle_msgs.srv import ChangeState
+from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
@@ -19,6 +22,22 @@ class GpsToOdom(Node):
             setattr(self, name, self.get_parameter(name).value)
         self.pub = self.create_publisher(PoseWithCovarianceStamped, '/gps/pose', 10)
         self.create_subscription(NavSatFix, '/gps/fix', self.on_fix, qos_profile_sensor_data)
+
+        # On Lyrical the EKF waits to be configured and activated. Ask again until it publishes, because
+        # a lost reply used to leave it off. On Jazzy it starts by itself and this service does not exist
+        self.ekf = self.create_client(ChangeState, '/ekf_filter_node/change_state')
+        self.ekf_sub = self.create_subscription(Odometry, '/odometry/filtered', self.on_ekf, 10)
+        self.ekf_timer = self.create_timer(1.0, self.start_ekf)
+
+    def start_ekf(self):
+        if self.ekf.service_is_ready():
+            for step in (Transition.TRANSITION_CONFIGURE, Transition.TRANSITION_ACTIVATE):
+                self.ekf.call_async(ChangeState.Request(transition=Transition(id=step)))    # refused if already done
+
+    def on_ekf(self, _):
+        self.ekf_timer.cancel()
+        self.destroy_subscription(self.ekf_sub)
+        self.get_logger().info('EKF is running')
 
     def on_fix(self, fix):
         # degrees -> metres east/north of the world origin (WGS84 radii at this latitude)

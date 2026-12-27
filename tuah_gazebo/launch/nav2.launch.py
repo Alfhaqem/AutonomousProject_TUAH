@@ -1,4 +1,6 @@
 """Phase 5B: Nav2 on the saved campus map. Run after gazebo.launch.py."""
+import os
+
 from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
@@ -9,6 +11,7 @@ from launch_ros.substitutions import FindPackageShare
 NAV2_NODES = ['controller_server', 'smoother_server', 'planner_server', 'route_server', 'behavior_server',
               'velocity_smoother', 'collision_monitor', 'bt_navigator', 'waypoint_follower',
               'docking_server', 'following_server']   # what nav2_bringup's navigation_launch.py starts
+JAZZY = os.environ.get('ROS_DISTRO') == 'jazzy'     # there navigation_launch.py also starts the manager for its servers
 
 
 def generate_launch_description():
@@ -30,7 +33,9 @@ def generate_launch_description():
                               'use_keepout_zones': 'False', 'use_speed_zones': 'False'}.items()),
 
         # 4. Lifecycle manager: configures + activates the map server and every Nav2 server, in order
-        #    (Lyrical's navigation_launch.py does not start one)
-        Node(package='nav2_lifecycle_manager', executable='lifecycle_manager', name='lifecycle_manager_navigation',
-             parameters=[{'autostart': True, 'use_sim_time': True, 'node_names': ['map_server'] + NAV2_NODES}]),
+        #    (Lyrical's navigation_launch.py does not start one; on Jazzy ours only looks after the map server)
+        Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+             name='lifecycle_manager_map' if JAZZY else 'lifecycle_manager_navigation',
+             parameters=[{'autostart': True, 'use_sim_time': True,
+                          'node_names': ['map_server'] + ([] if JAZZY else NAV2_NODES)}]),
     ])
