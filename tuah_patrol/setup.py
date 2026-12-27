@@ -20,7 +20,7 @@ setup(
     zip_safe=True,
     maintainer='alfhaqem',
     maintainer_email='FB23007@adab.umpsa.edu.my',
-    description='TODO: Package description',
+    description='Drives TUAH around its checkpoints, stops for obstacles, and logs photos and alerts.',
     license='Apache-2.0',
     extras_require={
         'test': [

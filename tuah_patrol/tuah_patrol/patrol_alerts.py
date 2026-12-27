@@ -22,8 +22,9 @@ class PatrolAlerts(Node):
         with open(path) as f:
             self.route = json.load(f)['route']      # world coordinates
         self.position = None        # (x, y) in world coordinates, from the EKF
+        self.yaw = 0.0              # rad, from the EKF
         self.state = None           # from /patrol_status
-        self.anchor = None          # where TUAH was when it last moved ...
+        self.anchor = None          # (position, yaw) of TUAH when it last moved ...
         self.moved_time = None      # ... and when; None until TUAH drives for the first time
         self.last_alert = {}        # alert name -> when it was last sent
 
@@ -40,6 +41,8 @@ class PatrolAlerts(Node):
     def on_odom(self, msg):
         """Odom frame -> world coordinates."""
         x, y = msg.pose.pose.position.x, msg.pose.pose.position.y
+        q = msg.pose.pose.orientation
+        self.yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
         c, s = math.cos(self.p('spawn_yaw')), math.sin(self.p('spawn_yaw'))
         self.position = (self.p('spawn_x') + x * c - y * s, self.p('spawn_y') + x * s + y * c)
 
@@ -60,9 +63,11 @@ class PatrolAlerts(Node):
         now = time.monotonic()
         # BLOCKED: TUAH should be driving but stands still. Works in both modes
         if self.anchor is None:
-            self.anchor = self.position
-        if math.dist(self.position, self.anchor) > 0.5:
-            self.anchor, self.moved_time = self.position, now
+            self.anchor = self.position, self.yaw
+        # turning on the spot is moving too: 0.5 m or 0.5 rad
+        turned = abs(math.remainder(self.yaw - self.anchor[1], math.tau))
+        if math.dist(self.position, self.anchor[0]) > 0.5 or turned > 0.5:
+            self.anchor, self.moved_time = (self.position, self.yaw), now
         elif self.state in ('AT_CHECKPOINT', 'DONE') and self.moved_time is not None:
             self.moved_time = now                   # standing still is right here
         if self.moved_time is not None and now - self.moved_time > self.p('blocked_time'):

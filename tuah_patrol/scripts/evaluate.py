@@ -71,6 +71,8 @@ while reader.has_next():
     else:
         text = deserialize_message(data, String).data
         (status if topic == '/patrol_status' else alerts).append((arrived / 1e9, text))
+        if ' | DONE' in text:       # parked after the last lap: would dilute the averages
+            break
 rows = {t: np.array(r) for t, r in rows.items()}
 
 # --- 2. put everything on the /ground_truth times, in world coordinates ---
@@ -169,8 +171,8 @@ ax.plot(*wheels.T, color=ORANGE, lw=2, label='Where the wheels alone say it drov
 for name, i in plan['stops']:
     ax.plot(*route[i], 'o', color=INK, ms=9, mec='white', mew=2)
     ax.annotate(name, route[i], xytext=(8, -16), textcoords='offset points')
-ax.set(title='TUAH follows the route; wheel odometry alone does not', xlabel='East (m)', ylabel='North (m)',
-       aspect='equal')
+ax.set(title='TUAH follows the route; wheel odometry alone does not' if off_route.max() < 4     # 4 m = off_route_limit
+       else 'TUAH leaves the planned route in places', xlabel='East (m)', ylabel='North (m)', aspect='equal')
 ax.margins(0.08)
 ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.1), ncols=3)
 save(fig, 'route_vs_driven.png')

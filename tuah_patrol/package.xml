@@ -3,7 +3,7 @@
 <package format="3">
   <name>tuah_patrol</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
+  <description>Drives TUAH around its checkpoints, stops for obstacles, and logs photos and alerts.</description>
   <maintainer email="FB23007@adab.umpsa.edu.my">alfhaqem</maintainer>
   <license>Apache-2.0</license>
 
