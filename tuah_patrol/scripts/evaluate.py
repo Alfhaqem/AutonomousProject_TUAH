@@ -95,6 +95,7 @@ km = np.cumsum(step) / 1000
 back = np.searchsorted(t, t - 1.0)      # the sample 1 s earlier
 speed = np.hypot(*(truth - truth[back]).T) / np.maximum(t - t[back], 0.1)
 ekf_error = np.hypot(*(path('/odometry/filtered') - truth).T)
+ekf_error[t < rows['/odometry/filtered'][0, 0]] = np.nan      # nothing recorded from the filter yet
 wheels = path('/odom')
 wheel_error = np.hypot(*(wheels - truth).T)
 tilt = np.interp(t, *rows['/imu'].T)
@@ -135,8 +136,8 @@ results = [
     ('Distance from the route, mean', 'm', f'{off_route.mean():.2f}'),
     ('Distance from the route, 95 %', 'm', f'{np.percentile(off_route, 95):.2f}'),
     ('Distance from the route, largest', 'm', f'{off_route.max():.2f}'),
-    ('EKF error, mean', 'm', f'{ekf_error.mean():.3f}'),
-    ('EKF error, largest', 'm', f'{ekf_error.max():.3f}'),
+    ('EKF error, mean', 'm', f'{np.nanmean(ekf_error):.3f}'),
+    ('EKF error, largest', 'm', f'{np.nanmax(ekf_error):.3f}'),
     ('Wheels-only error at the end', 'm', f'{wheel_error[-1]:.1f}'),
     ('Alerts', '', len(alerts)),
     ('Real-time factor', '', f'{(t[-1] - t[0]) / (wall[-1] - wall[0]):.2f}'),

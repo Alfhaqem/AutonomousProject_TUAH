@@ -136,15 +136,15 @@ All of these are from the simulation in December 2026. Positions are compared wi
 
 | | Our node, north | Our node, south | Nav2, north |
 |---|---|---|---|
-| Laps finished without help | 5 of 5 | 1 of 1 | 1 of 1 |
+| Laps finished without help | 5 of 5 | 2 of 2 | 1 of 1 |
 | Time for one lap from the gate | 63 min | 82 min | 73 min |
 | Average distance from the checkpoint | 0.38 m | 0.37 m | 0.48 m |
-| Contact with buildings | 0 | 1 light touch | 0 |
+| Contact with buildings | 0 | 1 light touch on the first lap, 0 on the second | 0 |
 | Smallest gap to a box on the road | 3.09 m (stops) | not tested | 0.90 m (drives around) |
 
 The north times are not a direct race. Our node drives at 2.0 m/s and Nav2 is limited to 1.5 m/s. Nav2 also takes the shortest way through the roundabouts, against the traffic in one direction, because it does not know road rules.
 
-The touch on the south lap happened while TUAH was turning at Pusat Keselamatan. We moved that stop and tested the section again without contact, but we have not repeated the whole lap. The picture above shows the lap with the old stop.
+The touch on the first south lap happened while TUAH was turning at Pusat Keselamatan. We moved that stop and drove the whole lap again without contact. The picture above shows the second lap. TUAH leaned 7 degrees for a moment at the kerb before that stop, but it did not get stuck.
 
 To get the numbers and graphs from your own recording:
 
