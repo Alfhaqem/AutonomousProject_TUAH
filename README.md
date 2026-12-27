@@ -1,6 +1,6 @@
 # TUAH campus patrol robot
 
-TUAH is a four-wheeled robot that patrols the UMPSA Pekan campus in simulation. It drives from the main gate to each checkpoint, looks around with its camera, saves photos, and drives back to the gate. If something blocks the road, it stops and waits until the road is clear.
+TUAH is a four-wheeled robot that patrols the UMPSA Pekan campus in simulation. It drives from the main gate to each checkpoint, looks around with its camera, saves photos, and drives back to the gate. It drives around things in its lane. If there is no room to pass, it stops and waits until the road is clear.
 
 For our BFM4523 Autonomous Robotic System project we measured the robot, modelled it for RViz and Gazebo, added the camera head, and wrote the patrol software in ROS 2.
 
@@ -61,7 +61,7 @@ On a computer with both Intel and NVIDIA graphics, put this in front of the laun
 __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia
 ```
 
-### Block the road
+### Put a box on the road
 
 While TUAH is still near the gate, put a box on the road 150 m ahead:
 
@@ -69,7 +69,7 @@ While TUAH is still near the gate, put a box on the road 150 m ahead:
 ros2 run ros_gz_sim create -world umpsa_campus -name box1 -x -835.1 -y -559.1 -z 1.0 -string '<sdf version="1.9"><model name="box1"><static>true</static><link name="l"><collision name="c"><geometry><box><size>1 1 3</size></box></geometry></collision><visual name="v"><geometry><box><size>1 1 3</size></box></geometry></visual></link></model></sdf>'
 ```
 
-TUAH stops about 3 m before it. Remove the box and TUAH drives on after 2 seconds:
+TUAH moves to the right, passes the box and goes back to its lane. If you make the box 8 m wide (`<size>1 8 3</size>` in both places), the road is closed. TUAH then stops about 3 m before it, sends an alert after 10 seconds, and drives on 2 seconds after you remove it:
 
 ```bash
 gz service -s /world/umpsa_campus/remove --reqtype gz.msgs.Entity --reptype gz.msgs.Boolean --timeout 3000 --req 'name: "box1" type: MODEL'
@@ -140,7 +140,7 @@ All of these are from the simulation in December 2026. Positions are compared wi
 | Time for one lap from the gate | 63 min | 82 min | 73 min |
 | Average distance from the checkpoint | 0.38 m | 0.37 m | 0.48 m |
 | Contact with buildings | 0 | 1 light touch on the first lap, 0 on the second | 0 |
-| Smallest gap to a box on the road | 3.09 m (stops) | not tested | 0.90 m (drives around) |
+| Smallest gap to a box on the road | 0.63 m driving around it, 3.09 m when it stops | not tested | 0.90 m (drives around) |
 
 The north times are not a direct race. Our node drives at 2.0 m/s and Nav2 is limited to 1.5 m/s. Nav2 also takes the shortest way through the roundabouts, against the traffic in one direction, because it does not know road rules.
 

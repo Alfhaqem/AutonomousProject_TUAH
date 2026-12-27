@@ -35,6 +35,9 @@ class PatrolNode(Node):
         self.scan_time = None
         self.ahead = deque([math.inf] * 3, maxlen=3)    # nearest obstacle ahead, last 3 scans
         self.blocked_time = -math.inf                   # when the road was last blocked
+        self.things = []        # everything the LiDAR sees in front, in the odom frame
+        self.seen_time = None   # since when something is in the lane ahead
+        self.pass_end = -1      # route index where TUAH is back in its lane
 
         # mode nav2: Nav2 drives, this node only sends it the stops as goals
         self.nav2 = self.p('mode') == 'nav2'
@@ -69,12 +72,15 @@ class PatrolNode(Node):
         # all laps as one long route: every lap but the last goes back to 'start' instead of the gate
         laps = self.p('laps')
         self.route, self.stops = [], []         # a stop = (name, route index, lap)
+        self.right_room = []                    # m TUAH can move to the right at every route point
         for lap in range(1, laps + 1):
             first = 0 if lap == 1 else start
             last = len(one_lap) if lap == laps else end
             shift = len(self.route) - first
             self.stops += [(name, i + shift, lap) for name, i in data['stops'] if first <= i < last]
             self.route += one_lap[first:last]
+            self.right_room += data['room'][first:last]
+        self.lane = list(self.route)            # stays the same; self.route moves when TUAH goes around something
         # metres driven when TUAH reaches each route point
         self.metres = [0.0]
         for a, b in zip(self.route, self.route[1:]):
@@ -110,24 +116,32 @@ class PatrolNode(Node):
             return
         x0, y0, yaw = self.pose
         c, s = math.cos(yaw), math.sin(yaw)
-        reach = self.room(self.p('cruise_speed'))       # farther away does not matter yet
+        reach = self.p('bumper_from_lidar') + self.p('pass_look')       # farther away does not matter yet
         # the strip follows the route, so a wall beside a curve does not stop TUAH
         path = [(x0, y0)] + self.look_ahead(reach + 2.0)[1:]
-        bumper = self.p('bumper_from_lidar')
+        bumper, lidar_x = self.p('bumper_from_lidar'), self.p('lidar_x')
         nearest = math.inf
+        things = []
         for i, r in enumerate(scan.ranges):
             if not scan.range_min < r < scan.range_max:     # inf = nothing there
                 continue
             a = scan.angle_min + i * scan.angle_increment
             x, y = r * math.cos(a), r * math.sin(a)         # x ahead of the LiDAR, y to the left
+            fx = x + lidar_x                                # LiDAR -> TUAH -> odom frame
+            point = (x0 + fx * c - y * s, y0 + fx * s + y * c)
+            if x > -bumper:                                 # go_around also needs what is beside TUAH
+                things.append(point)
             if not bumper < x < min(reach, nearest):        # beside or behind TUAH is not in the way
                 continue
-            fx = x + self.p('lidar_x')                      # LiDAR -> TUAH -> odom frame
-            point = (x0 + fx * c - y * s, y0 + fx * s + y * c)
             if any(self.distance(point, p, q) < self.half_strip for p, q in zip(path, path[1:])):
                 nearest = x
         self.ahead.append(nearest)
+        self.things = things
         self.scan_time = time.monotonic()
+        if max(self.ahead) == math.inf:
+            self.seen_time = None
+        elif self.seen_time is None:
+            self.seen_time = self.scan_time
 
     @staticmethod
     def distance(point, a, b):
@@ -148,6 +162,61 @@ class PatrolNode(Node):
         if speed > 0 and max(self.ahead) < self.room(speed):
             self.blocked_time = time.monotonic()
         return time.monotonic() - self.blocked_time < self.p('resume_after')
+
+    def go_around(self):
+        """Move the route to the right around the things in the lane. Return False if there is no room."""
+        first, stop = self.index, self.stops[self.leg][1]
+        last = first
+        while last < stop and self.metres[last] - self.metres[first] < 40.0:
+            last += 1
+        if last - first < 2:
+            return False
+        ks = range(first, last + 1)
+        right = {}                                      # direction to the right of the lane at every point
+        for k in ks:
+            a, b = self.lane[max(k - 1, first)], self.lane[min(k + 1, last)]
+            d = math.dist(a, b)
+            if d < 1.0:                                 # a U-turn: there is no "beside the lane" here
+                return False
+            right[k] = ((b[1] - a[1]) / d, (a[0] - b[0]) / d)
+        t = {k: self.metres[k] - self.metres[first] for k in ks}
+        here = self.pose[:2]
+        start = sum((p - q) * n for p, q, n in zip(here, self.lane[first], right[first]))   # m right of the lane now
+        ramps = self.p('pass_ramps')
+
+        for gap in (self.p('pass_gap'), self.p('side_margin') + 0.1):       # the wide gap first
+            keep = self.p('half_width') + gap
+            lane = [self.lane[k] for k in ks]
+            in_lane = [q for q in self.things if any(self.distance(q, a, b) < keep for a, b in zip(lane, lane[1:]))]
+            if not in_lane:
+                return False
+            end = max(t[min(ks, key=lambda k: math.dist(q, self.lane[k]))] for q in in_lane) + self.p('pass_after')
+            if end + ramps[0] > t[last]:                # it must be back in the lane before the stop
+                continue
+            for ramp in ramps:
+                for side in range(1, 21):
+                    side *= 0.2
+                    route, ok = [here], True
+                    for k in ks[1:]:
+                        out, back = min(t[k] / ramp, 1.0), min(max(t[k] - end, 0.0) / ramps[0], 1.0)
+                        out, back = (u * u * (3 - 2 * u) for u in (out, back))      # smooth start and end
+                        move = (start + (side - start) * out) * (1 - back)
+                        # note: the right side is the lane of oncoming cars on two-way roads; TUAH only
+                        # knows it is empty as far as the LiDAR sees (25 m). Needs a speed check with real traffic
+                        if move > max(self.right_room[k], start):
+                            ok = False
+                            break
+                        (x, y), (rx, ry) = self.lane[k], right[k]
+                        route.append((x + move * rx, y + move * ry))
+                    if ok and all(self.distance(q, a, b) > keep for q in self.things
+                                  for a, b in zip(route, route[1:])):
+                        self.route = list(self.lane)
+                        self.route[first + 1:last + 1] = route[1:]
+                        self.pass_end = next(k for k in ks if t[k] >= end + ramps[0])
+                        self.publish_route()
+                        self.get_logger().info(f'going around something in the lane: {side:.1f} m to the right')
+                        return True
+        return False
 
     def update_index(self):
         """Nearest route point, only forwards and not past the next stop (the way back is beside the way in)."""
@@ -187,7 +256,9 @@ class PatrolNode(Node):
         """Pure pursuit: steer along the arc that passes through a point lookahead metres ahead."""
         bend = self.bend_ahead() > self.p('bend_angle')
         # in a bend look less far ahead, so TUAH does not cut the corner over the kerb
-        target = self.look_ahead(self.p('lookahead_bend' if bend else 'lookahead'))[-1]
+        passing = self.index < self.pass_end
+        look = self.p('pass_lookahead' if passing else 'lookahead_bend' if bend else 'lookahead')
+        target = self.look_ahead(look)[-1]
         alpha = self.angle_to(target)
         cmd = Twist()
 
@@ -200,7 +271,7 @@ class PatrolNode(Node):
             cmd.angular.z = math.copysign(self.p('turn_rate'), alpha)
             return cmd
 
-        v = self.p('turn_speed' if bend else 'cruise_speed')
+        v = self.p('turn_speed' if bend else 'pass_speed' if passing else 'cruise_speed')
         to_stop = math.dist(self.pose[:2], self.route[self.stops[self.leg][1]])
         v = min(v, max(self.p('creep_speed'), self.p('cruise_speed') * to_stop / self.p('slow_distance')))
         cmd.linear.x = v
@@ -225,6 +296,11 @@ class PatrolNode(Node):
             self.look_around()
         cmd = Twist()                           # zero = stand still
         if self.state in ('DRIVING', 'BLOCKED'):
+            if self.seen_time is not None and time.monotonic() - self.seen_time > self.p('pass_wait'):
+                self.seen_time = time.monotonic()       # if there is no room, look again after pass_wait
+                if self.go_around():
+                    self.seen_time = None
+                    self.ahead.extend([math.inf] * 3)   # the old distances were for the old route
             wanted = self.pursuit_cmd()
             state = 'BLOCKED' if self.road_blocked(wanted.linear.x) else 'DRIVING'
             if state != self.state:

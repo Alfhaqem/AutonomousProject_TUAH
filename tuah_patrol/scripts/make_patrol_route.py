@@ -33,6 +33,7 @@ STEP = 2.0          # m between route points
 CLEARANCE = 1.2     # m from the route to the nearest kerb (TUAH's half width is 0.85)
 TURN_ROOM = 2.3     # m from a stop to a wall: half TUAH's diagonal (1.73) + arrive_tolerance, to turn on the spot
 WALL_CLEARANCE = 1.5    # m to a wall: outside the strip where the patrol node stops (1.15 m)
+MAX_SHIFT = 3.5     # m, farthest TUAH may move to the right of its lane to pass an obstacle
 RES = 0.2           # m per pixel of the road picture
 
 # --- OSM road graph in world coordinates (origin = road beside Pusat Keselamatan) ---
@@ -221,6 +222,19 @@ wall_px = np.argwhere(~walls)[:, ::-1]
 for name, i in zip(names[1:], at):
     room = np.hypot(*(wall_px - pixel(lane[i])).T).min() * RES
     assert room > TURN_ROOM, f'{name}: wall {room:.1f} m away, no room to turn. Move the stop in ROUTES'
+
+
+def right_room(i):
+    """How far TUAH can move to the right at point i and still keep CLEARANCE to kerbs and walls."""
+    d = 0.0
+    while d < MAX_SHIFT:
+        p = lane[i] - left[i] * (d + RES)
+        if clearance(p) < CLEARANCE or clearance(p, walls) < WALL_CLEARANCE:
+            break
+        d += RES
+    return round(d, 1)
+
+
 json.dump({'route': [[round(float(x), 2), round(float(y), 2)] for x, y in lane],
            'stops': [[name, i] for name, i in zip([*names[1:-1], 'Main gate (exit side)'], at)],
-           'loop': loop}, open(OUT, 'w'))
+           'loop': loop, 'room': [right_room(i) for i in range(N)]}, open(OUT, 'w'))
