@@ -4,7 +4,6 @@ Usage: python3 evaluate.py ~/tuah_ws/bags/<run> ~/tuah_ws/logs/<run> ~/tuah_ws/r
 Writes results.csv and four PNG plots into the results folder.
 """
 import csv
-import glob
 import json
 import math
 import os
@@ -23,7 +22,7 @@ from std_msgs.msg import String
 BAG, LOG, OUT = sys.argv[1:4]
 SPAWN, YAW = (-973.2, -617.4), 0.393        # same as patrol.yaml
 FRONT, SIDE, LIDAR_X = 1.51, 0.85, -0.142   # m, TUAH's outline and LiDAR position
-ROUTES = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'config', 'patrol_route_*.json')
+ROUTE = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'config', 'patrol_route.json')
 BLUE, ORANGE, INK, GREY = '#257de0', '#f47230', '#191919', '#666666'
 
 
@@ -102,8 +101,8 @@ tilt = np.interp(t, *rows['/imu'].T)
 
 with open(os.path.join(LOG, 'checkpoints.csv')) as f:
     stops = list(csv.DictReader(f))
-plans = [json.load(open(f)) for f in glob.glob(ROUTES)]
-plan = next(p for p in plans if p['stops'][0][0] == stops[0]['name'])     # north or south: look at the first stop
+with open(ROUTE) as f:
+    plan = json.load(f)
 route = np.array(plan['route'])
 off_route = np.array([np.hypot(*(route - p).T).min() for p in truth[driving]])
 errors = [float(s['error_true_m']) for s in stops]

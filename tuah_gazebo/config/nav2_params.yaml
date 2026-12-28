@@ -279,9 +279,9 @@ planner_server:
       tolerance: 1.0
       downsample_costmap: false
       allow_unknown: false
-      max_iterations: 1000000
+      max_iterations: 4000000         # 1000000 was too few for FTKPM to the library
       max_on_approach_iterations: 1000
-      max_planning_time: 5.0          # whole-campus plans take 0.5-1.8 s
+      max_planning_time: 5.0          # the longest plan on the campus takes about 2 s
       cost_travel_multiplier: 2.0     # prefer the middle of the road (uses the wide inflation band)
       use_final_approach_orientation: false
       smoother:

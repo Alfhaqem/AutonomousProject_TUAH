@@ -1,11 +1,11 @@
 /**:                             # every tuah_patrol node gets these
   ros__parameters:
     mode: follow_route           # or nav2
-    route_file: patrol_route_north.json  # in the package's config folder; the launch file sets it with route:=
+    route_file: patrol_route.json  # in the package's config folder
     spawn_x: -973.2              # world coordinates, same as gazebo.launch.py
     spawn_y: -617.4
     spawn_yaw: 0.393
-    laps: 5                      # full loops, 1 or more
+    laps: 1                      # full loops, 1 or more
     cruise_speed: 2.0            # m/s on straight road; at 2.8 TUAH can climb the kerb before Canselori
     turn_speed: 0.6              # m/s before a sharp bend
     lookahead: 4.0               # m, pure pursuit
@@ -45,6 +45,13 @@
     # obstacle stop
     lidar_x: -0.142              # m, LiDAR is this far behind TUAH's centre
     braking: 1.0                 # m/s2, assumed when stopping for an obstacle
+
+    # low LiDAR in the nose, for things the one on the mast looks over
+    low_from_lidar: 1.662        # m, it is this far ahead of the mast LiDAR
+    low_look: 4.5                # m, farther away the road itself gets in the way
+    low_match: 0.4               # m, both beams must agree this well, else it is the road going up
+    low_side: 0.1                # m beside TUAH that must be free (small: the dividers are close to the lane)
+    road_edge: 1.1               # m from the lane to the nearest divider or kerb
 
     # going around an obstacle (follow_route mode; Nav2 does this by itself)
     pass_look: 12.0              # m, look this far ahead for something in the lane

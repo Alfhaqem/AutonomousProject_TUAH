@@ -35,7 +35,10 @@ class PatrolNode(Node):
         self.scan_time = None
         self.ahead = deque([math.inf] * 3, maxlen=3)    # nearest obstacle ahead, last 3 scans
         self.blocked_time = -math.inf                   # when the road was last blocked
-        self.things = []        # everything the LiDAR sees in front, in the odom frame
+        self.low = []           # low things: (x, y) seen from the mast LiDAR, like its own points
+        self.low_down = []      # the last ranges of the lower beam
+        self.low_time = None
+        self.things = []        # everything the LiDARs see in front, in the odom frame
         self.seen_time = None   # since when something is in the lane ahead
         self.pass_end = -1      # route index where TUAH is back in its lane
 
@@ -49,6 +52,8 @@ class PatrolNode(Node):
 
         self.create_subscription(Odometry, '/odometry/filtered', self.on_odom, 10)
         self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
+        self.create_subscription(LaserScan, '/low_scan', self.on_low_scan, qos_profile_sensor_data)
+        self.create_subscription(LaserScan, '/low_scan_down', self.on_low_scan_down, qos_profile_sensor_data)
         # transient local = RViz still gets the route if it subscribes late (like /map)
         self.route_pub = self.create_publisher(
             Path, '/patrol_route', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -110,6 +115,26 @@ class PatrolNode(Node):
         self.pose_time = time.monotonic()
         self.update_index()
 
+    def on_low_scan_down(self, scan):
+        self.low_down = scan.ranges
+
+    def on_low_scan(self, scan):
+        """Keep what is really standing on the road. Where only one beam hits, it is the road going up."""
+        self.low = []
+        for i, (r, down) in enumerate(zip(scan.ranges, self.low_down)):
+            if scan.range_min < r < self.p('low_look') and abs(r - down) < self.p('low_match'):
+                a = scan.angle_min + i * scan.angle_increment
+                self.low.append((self.p('low_from_lidar') + r * math.cos(a), r * math.sin(a)))
+        self.low_time = time.monotonic()
+
+    def at_road_edge(self, point):
+        """Say whether this is a divider or kerb beside the road. The mast LiDAR looks over them, the low one does not."""
+        ks = range(max(self.index - 2, 0), min(self.index + 12, len(self.lane) - 1))
+        k = min(ks, key=lambda k: math.dist(point, self.lane[k]))
+        a, b = self.lane[max(k - 1, 0)], self.lane[k + 1]
+        right = ((point[0] - a[0]) * (b[1] - a[1]) - (point[1] - a[1]) * (b[0] - a[0])) / (math.dist(a, b) or 1)
+        return not -self.p('road_edge') < right < self.right_room[k] + self.p('road_edge')
+
     def on_scan(self, scan):
         """Save the distance to the nearest thing on the strip of road TUAH is about to drive."""
         if self.pose is None:
@@ -122,18 +147,22 @@ class PatrolNode(Node):
         bumper, lidar_x = self.p('bumper_from_lidar'), self.p('lidar_x')
         nearest = math.inf
         things = []
+        points = []                                         # x ahead of the LiDAR, y to the left, half the strip
         for i, r in enumerate(scan.ranges):
-            if not scan.range_min < r < scan.range_max:     # inf = nothing there
-                continue
-            a = scan.angle_min + i * scan.angle_increment
-            x, y = r * math.cos(a), r * math.sin(a)         # x ahead of the LiDAR, y to the left
+            if scan.range_min < r < scan.range_max:         # inf = nothing there
+                a = scan.angle_min + i * scan.angle_increment
+                points.append((r * math.cos(a), r * math.sin(a), self.half_strip))
+        low_strip = self.p('half_width') + self.p('low_side')
+        for x, y, half in points + [(*p, low_strip) for p in self.low]:
             fx = x + lidar_x                                # LiDAR -> TUAH -> odom frame
             point = (x0 + fx * c - y * s, y0 + fx * s + y * c)
+            if half == low_strip and self.at_road_edge(point):
+                continue
             if x > -bumper:                                 # go_around also needs what is beside TUAH
                 things.append(point)
             if not bumper < x < min(reach, nearest):        # beside or behind TUAH is not in the way
                 continue
-            if any(self.distance(point, p, q) < self.half_strip for p, q in zip(path, path[1:])):
+            if any(self.distance(point, p, q) < half for p, q in zip(path, path[1:])):
                 nearest = x
         self.ahead.append(nearest)
         self.things = things
@@ -284,9 +313,9 @@ class PatrolNode(Node):
         if self.nav2:
             self.tick_nav2()
             return
-        if self.pose is None or self.scan_time is None:
+        if self.pose is None or self.scan_time is None or self.low_time is None:
             return
-        if time.monotonic() - min(self.pose_time, self.scan_time) > self.p('data_timeout'):
+        if time.monotonic() - min(self.pose_time, self.scan_time, self.low_time) > self.p('data_timeout'):
             self.get_logger().warning('no position or no LiDAR: stopping', throttle_duration_sec=2.0)
             self.cmd_pub.publish(Twist())       # never drive blind
             return
@@ -383,8 +412,8 @@ class PatrolNode(Node):
             self.get_logger().info('patrol finished')
 
     def report(self):
-        if self.pose is None or self.scan_time is None:
-            self.get_logger().info('waiting for /odometry/filtered and /scan ...')
+        if self.pose is None or self.scan_time is None or self.low_time is None:
+            self.get_logger().info('waiting for /odometry/filtered, /scan and /low_scan ...')
             return
         name, i, lap = self.stops[self.leg]
         left = self.goal_left if self.nav2 else self.metres[i] - self.metres[self.index]

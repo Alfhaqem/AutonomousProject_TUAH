@@ -6,7 +6,8 @@ leaves most of the road surface "unknown". The campus build knows every road (ce
 paint the roads free, like the lane maps self-driving cars use. Free cells off the road become unknown,
 so Nav2 (allow_unknown: false) never cuts across the grass. The dividers (0.6 m), roundabout islands and
 side kerbs (0.15 m) are below the LiDAR, so SLAM cannot see them either: they are painted in as obstacles.
-Obstacles SLAM saw off the road (buildings, walls) are kept.
+Obstacles SLAM saw off the road (buildings, walls) are kept. We only mapped about half of the campus with SLAM, so the picture is
+made larger to cover the whole patrol route, and the walls there come from the building model of the campus.
 
     python3 make_nav_map.py maps/campus.yaml blender/road_features.json maps/campus_nav.yaml [--no-kerbs]
 
@@ -17,9 +18,14 @@ import math
 import os
 import sys
 
+import numpy as np
 import yaml
 from PIL import Image, ImageDraw
 
+REPO = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..')
+ROUTE = os.path.join(REPO, 'tuah_patrol', 'config', 'patrol_route.json')
+BUILDINGS = os.path.join(REPO, 'tuah_gazebo', 'models', 'umpsa_pekan', 'meshes', 'buildings.stl')
+MARGIN = 60.0                     # m of map around the route
 SPAWN = (-973.2, -617.4, 0.393)   # x, y, yaw in the world, same as gazebo.launch.py
 FREE, UNKNOWN, OCCUPIED = 254, 205, 0  # pixel values in a map_server (trinary) image
 
@@ -31,9 +37,24 @@ res, (ox, oy, _) = meta['resolution'], meta['origin']
 c, s = math.cos(SPAWN[2]), math.sin(SPAWN[2])
 
 
-def to_pixel(wx, wy):
+def to_map(wx, wy):
     dx, dy = wx - SPAWN[0], wy - SPAWN[1]
-    mx, my = c * dx + s * dy, -s * dx + c * dy          # world -> map (undo the spawn pose)
+    return c * dx + s * dy, -s * dx + c * dy            # world -> map (undo the spawn pose)
+
+
+# make the picture large enough for the SLAM map and the whole route, in whole pixels
+route = np.array([to_map(x, y) for x, y in json.load(open(ROUTE))['route']])
+left, down = [max(0, math.ceil((o - v + MARGIN) / res)) for o, v in zip((ox, oy), route.min(0))]
+right, up = [max(0, math.ceil((v + MARGIN - o) / res) - n) for o, v, n in zip((ox, oy), route.max(0), img.size)]
+slam = img
+img = Image.new('L', (slam.width + left + right, slam.height + down + up), UNKNOWN)
+img.paste(slam, (left, up))
+ox, oy = ox - left * res, oy - down * res
+meta['origin'] = [round(ox, 3), round(oy, 3), 0]
+
+
+def to_pixel(wx, wy):
+    mx, my = to_map(wx, wy)
     return (mx - ox) / res, img.height - (my - oy) / res  # map -> image (row 0 is the top)
 
 
@@ -56,9 +77,13 @@ occupied = img.point(lambda v: 255 if v < 100 else 0)    # SLAM obstacles (black
 img = Image.new('L', img.size, UNKNOWN)
 img.paste(OCCUPIED, mask=occupied)
 img.paste(FREE, mask=mask)
+draw = ImageDraw.Draw(img)
+# walls = tall triangles of the building model. Drawn over the road too: some outlines overlap it
+tri = np.fromfile(BUILDINGS, offset=84, dtype=np.dtype([('n', '<3f4'), ('v', '<9f4'), ('a', '<u2')]))['v'].reshape(-1, 3, 3)
+for t in tri[np.ptp(tri[:, :, 2], axis=1) > 1.5]:
+    draw.line([to_pixel(p[0], p[1]) for p in (t[0], t[1], t[2], t[0])], fill=OCCUPIED)
 
 # 3. features below the LiDAR
-draw = ImageDraw.Draw(img)
 for kind in kinds:
     n = 0
     for poly in features[kind]:

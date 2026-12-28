@@ -1,8 +1,8 @@
 # TUAH campus patrol robot
 
-TUAH is a four-wheeled robot that patrols the UMPSA Pekan campus in simulation. It drives from the main gate to each checkpoint, looks around with its camera, saves photos, and drives back to the gate. It drives around things in its lane. If there is no room to pass, it stops and waits until the road is clear.
+TUAH is a four-wheeled robot that patrols the UMPSA Pekan campus in simulation. It drives from the main gate to each checkpoint, looks around with its camera, saves photos, and drives back to the gate. It drives around things in its lane, also low ones like a dog. If there is no room to pass, it stops and waits until the road is clear.
 
-For our BFM4523 Autonomous Robotic System project we measured the robot, modelled it for RViz and Gazebo, added the camera head, and wrote the patrol software in ROS 2.
+For our BFM4523 Autonomous Robotic System project we measured the robot, modelled it for RViz and Gazebo, added the camera head and a second LiDAR near the ground, and wrote the patrol software in ROS 2.
 
 Group members:
 
@@ -11,9 +11,9 @@ Group members:
 - Muhammad Solihin Bin Elham (FB23034)
 - Muhammad Amirul Syukri Bin Mohamed Salim (FB23013)
 
-![One recorded lap of the south route](docs/south_lap.png)
+![One recorded lap of the campus](docs/campus_lap.png)
 
-The blue line is where TUAH drove on one recorded lap of the south route, 8.1 km with six stops. The orange line is where it would think it was if it only counted wheel turns, which is why it also uses an IMU and GPS.
+The blue line is where TUAH drove on one recorded lap, 9.4 km with seven checkpoints. The orange line is where it would think it was if it only counted wheel turns, which is why it also uses an IMU and GPS.
 
 ## What you need
 
@@ -39,21 +39,18 @@ Run `source ~/tuah_ws/install/setup.bash` in every new terminal.
 ## Run a patrol
 
 ```bash
-ros2 launch tuah_patrol patrol.launch.py laps:=1
+ros2 launch tuah_patrol patrol.launch.py
 ```
 
 Gazebo and RViz open, and TUAH starts driving by itself once the campus has loaded. If it is still standing at the gate after two minutes, press Ctrl+C and launch again.
 
-Keep `laps:=1` for a demo. The default is 5 laps, which takes about 5 hours.
+The patrol goes around the whole campus: 9.5 km with seven checkpoints and back to the main gate. One lap takes about 100 minutes.
 
 | Option | Values | Default |
 |---|---|---|
-| `route` | `north` (6.4 km) or `south` (8.1 km) | `north` |
 | `mode` | `follow_route` (our own node) or `nav2` | `follow_route` |
-| `laps` | 1 or more | `5` |
+| `laps` | 1 or more | `1` |
 | `record` | `true` saves a bag in `~/tuah_ws/bags` | `false` |
-
-Nav2 only works on the north route, because its map does not cover the south of the campus.
 
 On a computer with both Intel and NVIDIA graphics, put this in front of the launch command to use the NVIDIA card:
 
@@ -75,7 +72,7 @@ TUAH moves to the right, passes the box and goes back to its lane. If you make t
 gz service -s /world/umpsa_campus/remove --reqtype gz.msgs.Entity --reptype gz.msgs.Boolean --timeout 3000 --req 'name: "box1" type: MODEL'
 ```
 
-The box has to be taller than 1.7 m. That is the height of the LiDAR, and it cannot see anything lower.
+The LiDAR on the mast sees the box from 12 m, but only if it is taller than 1.7 m. For a low box, change the size to `<size>0.8 0.4 0.6</size>` in both places and `-z 1.0` to `-z 0.1`. The low LiDAR in the nose sees it from about 4 m, so TUAH first stops and then drives around it. It cannot see things lower than about 0.4 m. Nav2 mode does not use the low LiDAR.
 
 ### Watch what it is doing
 
@@ -134,17 +131,21 @@ ros2 launch tuah_gazebo nav2.launch.py
 
 All of these are from the simulation in December 2026. Positions are compared with TUAH's true position in Gazebo.
 
-| | Our node, north | Our node, south | Nav2, north |
-|---|---|---|---|
-| Laps finished without help | 5 of 5 | 2 of 2 | 1 of 1 |
-| Time for one lap from the gate | 63 min | 82 min | 73 min |
-| Average distance from the checkpoint | 0.38 m | 0.37 m | 0.48 m |
-| Contact with buildings | 0 | 1 light touch on the first lap, 0 on the second | 0 |
-| Smallest gap to a box on the road | 0.63 m driving around it, 3.09 m when it stops | not tested | 0.90 m (drives around) |
+| One lap of the whole campus | Our node | Nav2 |
+|---|---|---|
+| Finished without help | yes | yes |
+| Distance | 9.44 km | 9.19 km |
+| Time | 102 min | 116 min |
+| Average distance from the checkpoint | 0.38 m | 0.45 m |
+| Contact with buildings | 0 | 0 |
+| Smallest gap to a tall box | 0.63 m driving around it, 3.09 m when it stops | 0.90 m (drives around) |
+| Smallest gap to a low box | 0.47 m | not tested |
 
-The north times are not a direct race. Our node drives at 2.0 m/s and Nav2 is limited to 1.5 m/s. Nav2 also takes the shortest way through the roundabouts, against the traffic in one direction, because it does not know road rules.
+Nav2 drives a shorter way because it does not know the traffic rules. On the way back it goes around the main roundabout in the wrong direction. Its speed limit is 1.5 m/s and ours is 2.0 m/s, so the times are not a direct comparison.
 
-The touch on the first south lap happened while TUAH was turning at Pusat Keselamatan. We moved that stop and drove the whole lap again without contact. The picture above shows the second lap. TUAH leaned 7 degrees for a moment at the kerb before that stop, but it did not get stuck.
+Our node leaned 7 degrees for a moment at the corner before Pusat Keselamatan, where it takes the turn too wide and climbs the kerb. It did not get stuck.
+
+Before this lap we tested our node on two shorter routes. It drove five laps in a row (29 km) on one of them. On the other, a corner of TUAH lightly touched the building at Pusat Keselamatan while turning, so we moved that stop.
 
 To get the numbers and graphs from your own recording:
 

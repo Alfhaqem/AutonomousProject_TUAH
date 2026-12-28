@@ -1,7 +1,6 @@
-"""Build a patrol route: gate -> checkpoints -> gate, in the left lane.
+"""Build the patrol route: gate -> checkpoints around the whole campus -> gate, in the left lane.
 
-Usage: python3 make_patrol_route.py north ../config/patrol_route_north.json
-       python3 make_patrol_route.py south ../config/patrol_route_south.json
+Usage: python3 make_patrol_route.py ../config/patrol_route.json
 A* on the OSM road graph (one-way rules respected). Each checkpoint is a real point on the route.
 At the gate a divider separates the two carriageways, so extra laps repeat the part between the
 two 'loop' indices (it starts and ends at the same point of the big roundabout).
@@ -16,12 +15,11 @@ import xml.etree.ElementTree as ET
 import numpy as np
 from PIL import Image, ImageDraw
 
-ROUTES = {      # checkpoint -> the building in world coordinates; the stop is on the nearest road
-    'north': [('Pusat Canselori', (-583.3, -380.0)), ('Perpustakaan', (-308.9, -560.4))],
-    'south': [('Dewan Serbaguna', (-417, -732)), ('FTKEE', (-379, -932)), ('FTKMA', (-306, -1138)),
-              ('FTKPM', (-113, -1036)), ('Pusat Keselamatan', (-7, 20.5))],     # not beside the building: no room to turn
-}
-STOPS, OUT = ROUTES[sys.argv[1]], sys.argv[2]
+# checkpoint -> the building in world coordinates; the stop is on the nearest road. This order is the shortest one
+STOPS = [('Pusat Canselori', (-583.3, -380.0)), ('Dewan Serbaguna', (-417, -732)), ('FTKEE', (-379, -932)),
+         ('FTKMA', (-306, -1138)), ('FTKPM', (-113, -1036)), ('Perpustakaan', (-308.9, -560.4)),
+         ('Pusat Keselamatan', (-7, 20.5))]     # not beside the building: no room to turn
+OUT = sys.argv[1]
 REPO = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..')
 OSM = os.path.join(REPO, 'map_campus.osm')
 FEATURES = os.path.join(REPO, 'blender', 'road_features.json')      # roads, dividers, islands, kerbs
@@ -221,7 +219,7 @@ print(f'walls: {min(clearance(p, walls) for p in lane):.2f} m or more away')
 wall_px = np.argwhere(~walls)[:, ::-1]
 for name, i in zip(names[1:], at):
     room = np.hypot(*(wall_px - pixel(lane[i])).T).min() * RES
-    assert room > TURN_ROOM, f'{name}: wall {room:.1f} m away, no room to turn. Move the stop in ROUTES'
+    assert room > TURN_ROOM, f'{name}: wall {room:.1f} m away, no room to turn. Move the stop in STOPS'
 
 
 def right_room(i):
