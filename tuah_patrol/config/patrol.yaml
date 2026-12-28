@@ -31,11 +31,21 @@
     tilt_limit: 5.0              # degrees, the ground along the route is 4.3 at most
     alert_cooldown: 30.0         # s before the same alert is sent again
     
+    # people_detector (photos go to log_dir/people)
+    people_period: 1.0           # s between two checked images
+    people_zoom: 2.0             # makes the image bigger, so people farther away are found
+    people_score: 1.2            # how sure the detector must be: kerbs reached 1.03, people 1.44 or more
+    people_height: 1.3           # m, smaller things are not people (road markings look like legs)
+    camera_height: 1.5           # m above the road
+    people_images: 2             # images in a row that must show a person
+
     # pure pursuit
     lookahead_bend: 3.0          # m, in a bend (shorter = cuts the corner less)
     bend_distance: 15.0          # m, how far ahead to look for bends
     bend_angle: 0.5              # rad, a bend sharper than this needs turn_speed
+    bend_done: 0.25              # rad, TUAH stays slow until its nose is this close to the route's direction
     turn_start: 1.2              # rad, target further to the side than this: turn on the spot
+    turn_start_bend: 0.8         # rad, the same while TUAH is still finishing a sharp bend
     turn_end: 0.2                # rad, ... until TUAH faces it this well
     turn_rate: 0.6               # rad/s on the spot
     slow_distance: 10.0          # m before a stop to start slowing down
@@ -55,7 +65,9 @@
 
     # going around an obstacle (follow_route mode; Nav2 does this by itself)
     pass_look: 12.0              # m, look this far ahead for something in the lane
-    pass_wait: 1.0               # s it must be there before TUAH goes around it
+    pass_wait: 1.0               # s it must stand there before TUAH goes around it
+    pass_still: 0.3              # m, if it moves more than this in that time, TUAH waits for it
+    pass_min: 2.5                # m from the bumper, closer than this TUAH waits and does not go around it
     pass_gap: 0.6                # m between TUAH's side and the obstacle
     pass_after: 4.0              # m to stay beside the lane after the obstacle
     pass_ramps: [8.0, 6.0, 4.0, 3.0]  # m to move over, longest that fits first

@@ -39,7 +39,8 @@ class PatrolNode(Node):
         self.low_down = []      # the last ranges of the lower beam
         self.low_time = None
         self.things = []        # everything the LiDARs see in front, in the odom frame
-        self.seen_time = None   # since when something is in the lane ahead
+        self.seen_time = None   # since when something stands in the lane ahead
+        self.seen_at = None     # where it was then: if it moves, TUAH waits instead of going around it
         self.pass_end = -1      # route index where TUAH is back in its lane
 
         # mode nav2: Nav2 drives, this node only sends it the stops as goals
@@ -54,6 +55,8 @@ class PatrolNode(Node):
         self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
         self.create_subscription(LaserScan, '/low_scan', self.on_low_scan, qos_profile_sensor_data)
         self.create_subscription(LaserScan, '/low_scan_down', self.on_low_scan_down, qos_profile_sensor_data)
+        # what the low LiDAR really sees, for Nav2's costmaps
+        self.low_pub = self.create_publisher(LaserScan, '/low_obstacles', qos_profile_sensor_data)
         # transient local = RViz still gets the route if it subscribes late (like /map)
         self.route_pub = self.create_publisher(
             Path, '/patrol_route', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -121,14 +124,21 @@ class PatrolNode(Node):
     def on_low_scan(self, scan):
         """Keep what is really standing on the road. Where only one beam hits, it is the road going up."""
         self.low = []
+        look, match, seen = self.p('low_look'), self.p('low_match'), []
         for i, (r, down) in enumerate(zip(scan.ranges, self.low_down)):
-            if scan.range_min < r < self.p('low_look') and abs(r - down) < self.p('low_match'):
+            if scan.range_min < r < look and abs(r - down) < match:
                 a = scan.angle_min + i * scan.angle_increment
                 self.low.append((self.p('low_from_lidar') + r * math.cos(a), r * math.sin(a)))
+                seen.append(r)
+            else:
+                seen.append(math.inf if r >= look else math.nan)    # inf = free, nan = the road, so unknown
         self.low_time = time.monotonic()
+        if self.nav2:
+            scan.ranges = seen
+            self.low_pub.publish(scan)
 
     def at_road_edge(self, point):
-        """Say whether this is a divider or kerb beside the road. The mast LiDAR looks over them, the low one does not."""
+        """Say whether this is a divider or kerb beside the road. Only the low LiDAR sees those."""
         ks = range(max(self.index - 2, 0), min(self.index + 12, len(self.lane) - 1))
         k = min(ks, key=lambda k: math.dist(point, self.lane[k]))
         a, b = self.lane[max(k - 1, 0)], self.lane[k + 1]
@@ -147,6 +157,7 @@ class PatrolNode(Node):
         bumper, lidar_x = self.p('bumper_from_lidar'), self.p('lidar_x')
         nearest = math.inf
         things = []
+        in_way = []                                         # (x, odom point) of everything in the strip
         points = []                                         # x ahead of the LiDAR, y to the left, half the strip
         for i, r in enumerate(scan.ranges):
             if scan.range_min < r < scan.range_max:         # inf = nothing there
@@ -160,17 +171,21 @@ class PatrolNode(Node):
                 continue
             if x > -bumper:                                 # go_around also needs what is beside TUAH
                 things.append(point)
-            if not bumper < x < min(reach, nearest):        # beside or behind TUAH is not in the way
+            if not bumper < x < min(reach, nearest + 1.0):  # beside or behind TUAH is not in the way
                 continue
             if any(self.distance(point, p, q) < half for p, q in zip(path, path[1:])):
-                nearest = x
+                nearest = min(nearest, x)
+                in_way.append((x, point))
         self.ahead.append(nearest)
         self.things = things
         self.scan_time = time.monotonic()
         if max(self.ahead) == math.inf:
             self.seen_time = None
-        elif self.seen_time is None:
-            self.seen_time = self.scan_time
+        elif in_way:
+            front = [p for x, p in in_way if x < nearest + 1.0]
+            middle = [sum(v) / len(front) for v in zip(*front)]
+            if self.seen_time is None or math.dist(middle, self.seen_at) > self.p('pass_still'):
+                self.seen_time, self.seen_at = self.scan_time, middle
 
     @staticmethod
     def distance(point, a, b):
@@ -283,7 +298,11 @@ class PatrolNode(Node):
 
     def pursuit_cmd(self):
         """Pure pursuit: steer along the arc that passes through a point lookahead metres ahead."""
-        bend = self.bend_ahead() > self.p('bend_angle')
+        # after the bend point the route is straight again, but TUAH itself still has to finish the turn
+        here = self.look_ahead(0.1)
+        off = self.angle_to((self.pose[0] + here[-1][0] - here[0][0], self.pose[1] + here[-1][1] - here[0][1]))
+        turning_yet = len(here) > 1 and self.index >= self.pass_end and abs(off) > self.p('bend_done')
+        bend = turning_yet or self.bend_ahead() > self.p('bend_angle')
         # in a bend look less far ahead, so TUAH does not cut the corner over the kerb
         passing = self.index < self.pass_end
         look = self.p('pass_lookahead' if passing else 'lookahead_bend' if bend else 'lookahead')
@@ -292,7 +311,8 @@ class PatrolNode(Node):
         cmd = Twist()
 
         # target far to the side or behind: stop and turn on the spot until TUAH faces it
-        if abs(alpha) > self.p('turn_start'):
+        # in an unfinished bend do that sooner, else TUAH swings wide into the divider
+        if abs(alpha) > self.p('turn_start_bend' if turning_yet else 'turn_start'):
             self.turning = True
         elif abs(alpha) < self.p('turn_end'):
             self.turning = False
@@ -327,7 +347,9 @@ class PatrolNode(Node):
         if self.state in ('DRIVING', 'BLOCKED'):
             if self.seen_time is not None and time.monotonic() - self.seen_time > self.p('pass_wait'):
                 self.seen_time = time.monotonic()       # if there is no room, look again after pass_wait
-                if self.go_around():
+                # too close = it came to TUAH by itself: wait until it leaves
+                far_enough = min(self.ahead) - self.p('bumper_from_lidar') > self.p('pass_min')
+                if far_enough and self.go_around():
                     self.seen_time = None
                     self.ahead.extend([math.inf] * 3)   # the old distances were for the old route
             wanted = self.pursuit_cmd()

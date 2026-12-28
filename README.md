@@ -1,6 +1,6 @@
 # TUAH campus patrol robot
 
-TUAH is a four-wheeled robot that patrols the UMPSA Pekan campus in simulation. It drives from the main gate to each checkpoint, looks around with its camera, saves photos, and drives back to the gate. It drives around things in its lane, also low ones like a dog. If there is no room to pass, it stops and waits until the road is clear.
+TUAH is a four-wheeled robot that patrols the UMPSA Pekan campus in simulation. It drives from the main gate to each checkpoint, looks around with its camera, saves photos, and drives back to the gate. It drives around things in its lane, also low ones like a dog. If there is no room to pass, it stops and waits until the road is clear. It also waits for things that move, and sends an alert with a photo when the camera sees a person.
 
 For our BFM4523 Autonomous Robotic System project we measured the robot, modelled it for RViz and Gazebo, added the camera head and a second LiDAR near the ground, and wrote the patrol software in ROS 2.
 
@@ -72,7 +72,17 @@ TUAH moves to the right, passes the box and goes back to its lane. If you make t
 gz service -s /world/umpsa_campus/remove --reqtype gz.msgs.Entity --reptype gz.msgs.Boolean --timeout 3000 --req 'name: "box1" type: MODEL'
 ```
 
-The LiDAR on the mast sees the box from 12 m, but only if it is taller than 1.7 m. For a low box, change the size to `<size>0.8 0.4 0.6</size>` in both places and `-z 1.0` to `-z 0.1`. The low LiDAR in the nose sees it from about 4 m, so TUAH first stops and then drives around it. It cannot see things lower than about 0.4 m. Nav2 mode does not use the low LiDAR.
+The LiDAR on the mast sees the box from 12 m, but only if it is taller than 1.7 m. For a low box, change the size to `<size>0.8 0.4 0.6</size>` in both places and `-z 1.0` to `-z 0.1`. The low LiDAR in the nose sees it from about 4 m, so TUAH first stops and then drives around it. It cannot see things lower than about 0.4 m. Both modes use the low LiDAR.
+
+TUAH only drives around things that stand still. If something moves, or is closer than 2.5 m, TUAH waits for it to leave. It does not drive backwards, so something that keeps coming can still reach it.
+
+### Put a person on the road
+
+```bash
+ros2 run ros_gz_sim create -world umpsa_campus -name person1 -x -835.1 -y -559.1 -z -0.1 -file $(ros2 pkg prefix tuah_gazebo)/share/tuah_gazebo/models/person/model.sdf
+```
+
+The people detector looks at the camera image once a second. When it finds a person in two images in a row, it sends a PERSON alert and saves the photo in `~/tuah_ws/logs/people`. The topic `/camera/people` shows the image with a box around each person. The detector is the HOG people detector from OpenCV.
 
 ### Watch what it is doing
 
@@ -81,7 +91,7 @@ ros2 topic echo /patrol_status
 ros2 topic echo /patrol_alert
 ```
 
-The status shows the lap, the next checkpoint and the distance left. Alerts are sent when TUAH is blocked, leaves the route or leans more than 5 degrees. Checkpoint times, position errors and photos are saved in `~/tuah_ws/logs`.
+The status shows the lap, the next checkpoint and the distance left. Alerts are sent when TUAH is blocked, leaves the route, leans more than 5 degrees or sees a person. Checkpoint times, position errors and photos are saved in `~/tuah_ws/logs`.
 
 ## Drive it yourself
 
@@ -134,16 +144,16 @@ All of these are from the simulation in December 2026. Positions are compared wi
 | One lap of the whole campus | Our node | Nav2 |
 |---|---|---|
 | Finished without help | yes | yes |
-| Distance | 9.44 km | 9.19 km |
-| Time | 102 min | 116 min |
-| Average distance from the checkpoint | 0.38 m | 0.45 m |
+| Distance | 9.43 km | 9.19 km |
+| Time | 104 min | 116 min |
+| Average distance from the checkpoint | 0.40 m | 0.45 m |
 | Contact with buildings | 0 | 0 |
 | Smallest gap to a tall box | 0.63 m driving around it, 3.09 m when it stops | 0.90 m (drives around) |
-| Smallest gap to a low box | 0.47 m | not tested |
+| Smallest gap to a low box | 0.35 m | 0.75 m |
 
 Nav2 drives a shorter way because it does not know the traffic rules. On the way back it goes around the main roundabout in the wrong direction. Its speed limit is 1.5 m/s and ours is 2.0 m/s, so the times are not a direct comparison.
 
-Our node leaned 7 degrees for a moment at the corner before Pusat Keselamatan, where it takes the turn too wide and climbs the kerb. It did not get stuck.
+The boxes were tested in separate short runs. The largest lean of our node on the campus lap was 4.7 degrees. An earlier version took some sharp bends too wide and leaned 7 degrees, so TUAH now stays slow until the turn is finished.
 
 Before this lap we tested our node on two shorter routes. It drove five laps in a row (29 km) on one of them. On the other, a corner of TUAH lightly touched the building at Pusat Keselamatan while turning, so we moved that stop.
 
@@ -158,8 +168,8 @@ python3 ~/tuah_ws/src/AutonomousProject_TUAH/tuah_patrol/scripts/evaluate.py <ba
 | Folder | Contents |
 |---|---|
 | `tuah_description` | Robot model (URDF), meshes and RViz settings |
-| `tuah_gazebo` | Campus world, sensor bridge, position filter, SLAM and Nav2 settings, maps |
-| `tuah_patrol` | Patrol node, logger, alerts, RViz markers, routes and the evaluation script |
+| `tuah_gazebo` | Campus world, person model, sensor bridge, position filter, SLAM and Nav2 settings, maps |
+| `tuah_patrol` | Patrol node, logger, alerts, people detector, RViz markers, routes and the evaluation script |
 | `blender` | Scripts and data that build the campus |
 
 The campus is flat in the source data, so we added uneven ground of up to 0.5 m.

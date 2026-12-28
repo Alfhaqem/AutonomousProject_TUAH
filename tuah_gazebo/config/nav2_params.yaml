@@ -169,7 +169,7 @@ local_costmap:
       height: 20
       resolution: 0.1
       footprint: "[[1.35, 0.85], [1.35, -0.85], [-1.35, -0.85], [-1.35, 0.85]]"
-      plugins: ["obstacle_layer", "inflation_layer"]
+      plugins: ["obstacle_layer", "low_layer", "inflation_layer"]
       obstacle_layer:
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true
@@ -182,6 +182,19 @@ local_costmap:
           data_type: "LaserScan"
           raytrace_max_range: 15.0
           obstacle_max_range: 12.0
+      low_layer:                     # own layer: the mast LiDAR looks over low things and would erase them
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        observation_sources: low
+        low:
+          topic: /low_obstacles      # from the patrol node: only what both low beams see
+          max_obstacle_height: 2.5
+          clearing: true
+          marking: true
+          inf_is_valid: true         # nothing seen = free
+          data_type: "LaserScan"
+          raytrace_max_range: 4.5
+          obstacle_max_range: 4.5
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         inflation_radius: 1.5
@@ -199,7 +212,7 @@ global_costmap:
       resolution: 0.2
       track_unknown_space: true
       footprint: "[[1.35, 0.85], [1.35, -0.85], [-1.35, -0.85], [-1.35, 0.85]]"
-      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      plugins: ["static_layer", "obstacle_layer", "low_layer", "inflation_layer"]
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
         map_subscribe_transient_local: true
@@ -215,6 +228,19 @@ global_costmap:
           data_type: "LaserScan"
           raytrace_max_range: 15.0
           obstacle_max_range: 12.0
+      low_layer:                     # own layer: the mast LiDAR looks over low things and would erase them
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        observation_sources: low
+        low:
+          topic: /low_obstacles      # from the patrol node: only what both low beams see
+          max_obstacle_height: 2.5
+          clearing: true
+          marking: true
+          inf_is_valid: true         # nothing seen = free
+          data_type: "LaserScan"
+          raytrace_max_range: 4.5
+          obstacle_max_range: 4.5
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         inflation_radius: 3.0        # wide band: A* keeps to the middle of the road, off kerbs and islands

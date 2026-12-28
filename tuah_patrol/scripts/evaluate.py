@@ -95,6 +95,10 @@ back = np.searchsorted(t, t - 1.0)      # the sample 1 s earlier
 speed = np.hypot(*(truth - truth[back]).T) / np.maximum(t - t[back], 0.1)
 ekf_error = np.hypot(*(path('/odometry/filtered') - truth).T)
 ekf_error[t < rows['/odometry/filtered'][0, 0]] = np.nan      # nothing recorded from the filter yet
+# no messages for a while (the laptop was asleep): nothing is known about that time
+gaps_at = np.flatnonzero(np.diff(t) > 1.0)
+for i in gaps_at:
+    ekf_error[(t > t[i] - 0.5) & (t < t[i + 1] + 0.5)] = np.nan
 wheels = path('/odom')
 wheel_error = np.hypot(*(wheels - truth).T)
 tilt = np.interp(t, *rows['/imu'].T)
@@ -111,7 +115,7 @@ laps = max(int(s['lap']) for s in stops)
 # longest time TUAH stood still although it should be driving
 still = longest = 0.0
 for d, v, dt in zip(driving, speed, np.diff(t, prepend=t[0])):
-    still = still + dt if d and v < 0.05 else 0.0
+    still = still + dt if d and v < 0.05 and dt < 1.0 else 0.0
     longest = max(longest, still)
 
 # where TUAH came closest to something

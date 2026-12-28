@@ -49,7 +49,11 @@ def generate_launch_description():
              parameters=[PathJoinSubstitution([patrol, 'config', 'patrol.yaml']),
                          {'mode': LaunchConfiguration('mode')}]),
 
-        # 7. Record the run for the Phase 8 plots. No camera pictures: they are huge and the logger saves photos
+        # 7. Look for people in the camera image
+        Node(package='tuah_patrol', executable='people_detector', output='screen',
+             parameters=[PathJoinSubstitution([patrol, 'config', 'patrol.yaml'])]),
+
+        # 8. Record the run for the Phase 8 plots. No camera pictures: they are huge and the logger saves photos
         ExecuteProcess(
             cmd=['ros2', 'bag', 'record', '-o', bag, '--topics',
                  '/odom', '/odometry/filtered', '/ground_truth', '/cmd_vel', '/scan', '/low_scan', '/low_scan_down',

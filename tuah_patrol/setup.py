@@ -33,6 +33,7 @@ setup(
             'patrol_logger = tuah_patrol.patrol_logger:main',
             'route_markers = tuah_patrol.route_markers:main',
             'patrol_alerts = tuah_patrol.patrol_alerts:main',
+            'people_detector = tuah_patrol.people_detector:main',
         ],
     },
 )
