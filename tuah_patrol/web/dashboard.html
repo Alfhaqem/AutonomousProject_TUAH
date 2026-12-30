@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TUAH dashboard</title>
+<style>
+:root{--ink:#1e272c;--soft:#56646b;--line:#d5dde0;--bg:#e9eef0;--card:#fff;--blue:#1f5fbf;--red:#b3261e;--green:#1b7a43;--amber:#8a5a00}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,"Noto Sans",sans-serif;font-variant-numeric:tabular-nums}
+header{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;padding:10px 16px;background:var(--ink);color:#fff}
+h1{font-size:20px;margin:0}
+h2{font-size:15px;margin:0 0 8px}
+#chip{padding:4px 12px;border-radius:6px;background:#fff;color:var(--ink);font-weight:700}
+#chip.bad{background:var(--red);color:#fff}
+#chip.manual{background:#f2b21b}
+#where{flex:1;min-width:180px}
+button{font:inherit;font-weight:600;min-height:40px;padding:6px 12px;border:1px solid #aab6bb;border-radius:6px;background:#fff;color:var(--ink);cursor:pointer;touch-action:none;user-select:none}
+button:hover:not(:disabled){border-color:var(--ink)}
+button:disabled{color:#87939a;background:#f1f4f5;cursor:not-allowed}
+button[aria-pressed=true],button.held{background:var(--blue);border-color:var(--blue);color:#fff}
+:focus-visible{outline:3px solid #f2b21b;outline-offset:2px}
+#stop{background:var(--red);border-color:#fff;color:#fff;font-size:17px;min-width:150px}
+main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(300px,.9fr);gap:12px;padding:12px;align-items:start}
+.col{display:grid;gap:12px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}
+.cams{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.cam{position:relative;aspect-ratio:4/3;background:#27333a;border-radius:4px;overflow:hidden}
+.cam img{width:100%;height:100%;display:block;object-fit:cover}
+.cam p{position:absolute;inset:0;margin:0;display:grid;place-items:center;color:#fff;background:#27333a}
+canvas{width:100%;display:block}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.row button{flex:1}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.pad button{min-height:52px}
+label{display:flex;justify-content:space-between;font-weight:600}
+input[type=range]{width:100%;accent-color:var(--blue)}
+.hint{color:var(--soft);font-size:13px;margin:8px 0 0}
+#why{color:var(--red);font-weight:600;min-height:1.4em;margin:8px 0 0}
+h3{font-size:14px;margin:12px 0 6px}
+table{width:100%;border-collapse:collapse}
+td,th{text-align:left;padding:5px 8px 5px 0;border-top:1px solid var(--line);vertical-align:top}
+th{font-weight:600}
+thead th{border:0;color:var(--soft);font-size:13px}
+.ok{color:var(--green);font-weight:700;white-space:nowrap}.no{color:var(--red);font-weight:700;white-space:nowrap}
+#alerts{list-style:none;margin:0;padding:0;max-height:270px;overflow:auto}
+#alerts li{padding:7px 0;border-top:1px solid var(--line)}
+#alerts li:first-child{border:0}
+#alerts b{color:var(--red)}#alerts .info b{color:var(--green)}#alerts .warn b{color:var(--amber)}
+#alerts time,#alerts small{color:var(--soft);font-size:13px}
+dl{display:flex;gap:28px;margin:0 0 4px}dt{color:var(--soft);font-size:13px}dd{margin:0;font-size:22px;font-weight:700}
+@media(max-width:1100px){main{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.col:last-child{grid-row:1;grid-column:2}.col:first-child{grid-row:1;grid-column:1}.col:nth-child(2){grid-column:1/-1;grid-template-columns:1fr 1fr}}
+@media(max-width:720px){main{grid-template-columns:minmax(0,1fr)}.col,.col:nth-child(2){grid-column:1!important;grid-row:auto!important;grid-template-columns:minmax(0,1fr)}.col:last-child{order:-1}}
+</style>
+</head>
+<body>
+<header>
+  <h1>TUAH dashboard</h1>
+  <span id="chip" role="status">Connecting</span>
+  <span id="where"></span>
+  <button id="stop">Stop TUAH</button>
+</header>
+<main>
+  <div class="col">
+    <div class="cams">
+      <section><h2>Camera</h2><div class="cam"><img id="cam" alt="Live view of the camera on the head"><p>No picture</p></div></section>
+      <section><h2>Arm camera</h2><div class="cam"><img id="armcam" alt="Live view of the camera on the arm"><p>No picture</p></div></section>
+    </div>
+    <section><h2>Sensors</h2>
+      <table><thead><tr><th>Sensor</th><th>Status</th><th>Per second</th><th>Reading</th></tr></thead><tbody id="sensors"></tbody></table>
+    </section>
+  </div>
+  <div class="col">
+    <section><h2>Around TUAH</h2>
+      <dl><div><dt>Speed</dt><dd id="speed">-</dd></div><div><dt>Free road ahead</dt><dd id="ahead">-</dd></div><div><dt>Lean</dt><dd id="lean">-</dd></div></dl>
+      <canvas id="radar" role="img" aria-label="Top view of what the LiDAR and depth camera see around TUAH"></canvas>
+      <p class="hint"><span style="color:#d11">■</span> LiDAR &nbsp; <span style="color:#c0c">■</span> Depth camera &nbsp; rings every 5 m</p>
+    </section>
+    <section><h2>Campus route</h2><canvas id="map" role="img" aria-label="Map of the patrol route with TUAH's position"></canvas></section>
+  </div>
+  <div class="col">
+    <section><h2>Drive</h2>
+      <div class="row"><button id="auto" aria-pressed="false">Patrol</button><button id="manual" aria-pressed="false">Manual</button></div>
+      <div class="pad">
+        <span></span><button data-key="w">Forward<br>W</button><span></span>
+        <button data-key="a">Left<br>A</button><button data-key="s">Back<br>S</button><button data-key="d">Right<br>D</button>
+      </div>
+      <label for="max">Speed <output id="maxv"></output></label>
+      <input type="range" id="max" min="0.2" max="2" step="0.1" value="0.8">
+      <h3>Camera head</h3>
+      <div class="row"><button data-look="1.57">Left</button><button data-look="0">Front</button><button data-look="-1.57">Right</button></div>
+      <h3>Arm camera</h3>
+      <div class="row"><button data-arm="behind">Look behind</button><button data-arm="front">Look front</button><button data-arm="fold">Fold</button></div>
+      <p id="why" role="alert"></p>
+      <p class="hint">Hold a button, or W A S D or the arrow keys. TUAH stops when you let go. Space stops TUAH in any mode.</p>
+      <p class="hint">In Manual, TUAH does not stop for obstacles by itself.</p>
+    </section>
+    <section><h2>Alerts</h2><ul id="alerts" aria-live="polite"><li>No alerts</li></ul></section>
+  </div>
+</main>
+<script>
+const $=id=>document.getElementById(id),all=q=>[...document.querySelectorAll(q)];
+let route=null,manual=false,online=false,last='',whyTimer;
+const NAMES={DRIVING:'Patrol: driving',BLOCKED:'Patrol: blocked',AT_CHECKPOINT:'Patrol: at checkpoint',DONE:'Patrol: finished',MANUAL:'Manual',STARTING:'Patrol: starting'};
+function say(t){$('why').textContent=t;clearTimeout(whyTimer);if(t)whyTimer=setTimeout(()=>$('why').textContent='',4000)}
+async function send(m){
+  try{const r=await fetch('/command',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m)});const why=(await r.json()).why;if(why)say(why)}
+  catch{say('No connection to the dashboard program')}
+}
+
+// driving: held buttons and keys, sent 10 times a second; the program stops TUAH when this goes silent
+const KEYS={w:'w',a:'a',s:'s',d:'d',arrowup:'w',arrowleft:'a',arrowdown:'s',arrowright:'d'},held=new Set();
+let moving=false,busy=false;
+const show=()=>all('[data-key]').forEach(b=>b.classList.toggle('held',held.has(b.dataset.key)));
+const release=()=>{held.clear();show()};
+function hold(k,on){if(on&&!manual){say('Switch to Manual first');return}on?held.add(k):held.delete(k);show()}
+async function drive(speed,turn){busy=true;await send({do:'drive',speed,turn});busy=false}
+setInterval(()=>{
+  const v=held.has('w')-held.has('s'),w=held.has('a')-held.has('d');
+  if(!manual)held.size&&release();
+  if(busy||!manual)return;
+  if(v||w){moving=true;drive(v*$('max').value,w*0.6)}else if(moving){moving=false;drive(0,0)}
+},100);
+all('[data-key]').forEach(b=>{
+  b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);hold(b.dataset.key,true)};
+  b.onpointerup=b.onpointercancel=b.onlostpointercapture=()=>hold(b.dataset.key,false);
+  b.oncontextmenu=e=>e.preventDefault();
+});
+const stop=()=>{release();moving=false;send({do:'stop'})};
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(e.key===' '){e.preventDefault();if(!e.repeat)stop();return}
+  const k=KEYS[e.key.toLowerCase()];if(k){e.preventDefault();if(!e.repeat)hold(k,true)}
+});
+addEventListener('keyup',e=>{const k=KEYS[e.key.toLowerCase()];if(k)hold(k,false)});
+addEventListener('blur',release);document.addEventListener('visibilitychange',release);
+$('stop').onclick=stop;
+$('auto').onclick=()=>send({do:'mode',mode:'auto'});$('manual').onclick=()=>send({do:'mode',mode:'manual'});
+all('[data-look]').forEach(b=>b.onclick=()=>send({do:'look',angle:+b.dataset.look}));
+all('[data-arm]').forEach(b=>b.onclick=()=>{release();send({do:'arm',pose:b.dataset.arm})});
+$('max').oninput=()=>$('maxv').textContent=(+$('max').value).toFixed(1)+' m/s';$('max').oninput();
+
+function pen(c,ratio){
+  const w=c.clientWidth,h=Math.round(w*ratio),d=devicePixelRatio||1;
+  if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=w*d;c.height=h*d;c.style.height=h+'px'}
+  const g=c.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);g.font='12px system-ui,sans-serif';return[g,w,h]
+}
+function radar(s){
+  const[g,w,h]=pen($('radar'),.75),k=h/26,X=y=>w/2-y*k,Y=x=>h*.62-x*k;
+  g.strokeStyle='#d5dde0';g.fillStyle='#56646b';
+  for(const r of[5,10,15]){g.beginPath();g.arc(X(0),Y(0),r*k,0,7);g.stroke();if(r<15)g.fillText(r+' m',X(0)+4,Y(r)-3)}
+  g.fillStyle='#1f5fbf';g.fillRect(X(.85),Y(1.45),1.7*k,2.9*k);
+  g.fillStyle='#fff';g.beginPath();g.moveTo(X(0),Y(1.2));g.lineTo(X(.5),Y(.3));g.lineTo(X(-.5),Y(.3));g.fill();
+  for(const[pts,c]of[[s.scan,'#d11'],[s.low,'#c0c']]){g.fillStyle=c;for(const[x,y]of pts)g.fillRect(X(y)-1.5,Y(x)-1.5,3,3)}
+}
+function map(s){
+  if(!route)return;
+  const xs=route.route.map(p=>p[0]),ys=route.route.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  const[g,w,h]=pen($('map'),1),k=Math.min((w-130)/(x1-x0),(h-40)/(y1-y0)),X=x=>w/2+(x-(x0+x1)/2)*k,Y=y=>h/2-(y-(y0+y1)/2)*k;
+  g.lineWidth=2.5;g.strokeStyle='#9aa8af';g.beginPath();route.route.forEach((p,i)=>g[i?'lineTo':'moveTo'](X(p[0]),Y(p[1])));g.stroke();
+  const next=s.patrol?s.patrol[1].slice(3).split(' (')[0]:'';
+  for(const[n,x,y]of route.stops){
+    const on=n===next;g.font=(on?'700 ':'')+'12px system-ui,sans-serif';
+    g.fillStyle=on?'#1f5fbf':'#1e272c';g.beginPath();g.arc(X(x),Y(y),on?6:4,0,7);g.fill();
+    const t=g.measureText(n).width,left=X(x)+10+t>w,tx=left?X(x)-10-t:X(x)+10;
+    g.fillStyle='#ffffffd9';g.fillRect(tx-2,Y(y)-8,t+4,16);g.fillStyle=on?'#1f5fbf':'#1e272c';g.fillText(n,tx,Y(y)+4)
+  }
+  if(s.pose){const[x,y,a]=s.pose;g.save();g.translate(X(x),Y(y));g.rotate(-a);g.fillStyle='#f2b21b';g.strokeStyle='#1e272c';g.lineWidth=1.5;g.beginPath();g.moveTo(12,0);g.lineTo(-8,8);g.lineTo(-4,0);g.lineTo(-8,-8);g.closePath();g.fill();g.stroke();g.restore()}
+}
+const cell=(tag,text,cls)=>{const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e};
+function draw(s){
+  const none=s.state===null,alive=s.sensors.some(x=>x.ok);
+  manual=alive&&(none||s.state==='MANUAL');
+  $('chip').textContent=!alive?'No data from TUAH':none?'Manual (no patrol running)':NAMES[s.state]||s.state;
+  $('chip').className=!alive||s.state==='BLOCKED'?'bad':manual?'manual':'';
+  $('where').textContent=s.patrol&&!none?`${s.patrol[0].replace('lap','Lap')}, next: ${s.patrol[1].slice(3)}, ${s.patrol[3]}`:'';
+  $('auto').disabled=none||!alive;$('manual').disabled=!alive;
+  $('auto').setAttribute('aria-pressed',!manual&&alive);$('manual').setAttribute('aria-pressed',manual);
+  all('[data-key],[data-look],[data-arm]').forEach(b=>b.disabled=!manual);
+  $('speed').textContent='speed'in s?s.speed.toFixed(1)+' m/s':'-';
+  $('ahead').textContent=!s.sensors[0].ok?'-':s.ahead===null?'Clear':s.ahead.toFixed(1)+' m';
+  $('lean').textContent='lean'in s?s.lean.toFixed(1)+'°':'-';
+  $('sensors').replaceChildren(...s.sensors.map(x=>{const r=document.createElement('tr');r.append(cell('th',x.name),cell('td',x.ok?'✓ Working':'✕ No data',x.ok?'ok':'no'),cell('td',x.hz),cell('td',x.text||'-'));return r}));
+  const a=JSON.stringify(s.alerts);
+  if(a!==last){last=a;$('alerts').replaceChildren(...(s.alerts.length?s.alerts.map(x=>{const l=document.createElement('li');l.className=x.kind==='SENSOR_OK'?'info':x.kind==='PERSON'?'warn':'';l.append(cell('time',x.time+' '),cell('b',x.kind.replace('_',' ')),cell('div',x.text),cell('small',x.where));return l}):[cell('li','No alerts')]))}
+  radar(s);map(s)
+}
+async function poll(){
+  try{
+    if(!route)route=await(await fetch('/route')).json().then(r=>($('max').max=r.max_speed,r));
+    draw(await(await fetch('/state',{signal:AbortSignal.timeout(2000)})).json())
+  }catch{
+    manual=false;release();$('chip').textContent='Dashboard program is not running';$('chip').className='bad';
+    all('main button').forEach(b=>b.disabled=true)
+  }
+  setTimeout(poll,200)
+}
+function camera(img,url){
+  const text=img.nextElementSibling,again=t=>setTimeout(()=>img.src=url+'?'+Date.now(),t);
+  img.onload=()=>{text.hidden=true;text.style.display='none';again(120)};
+  img.onerror=()=>{text.style.display='';again(1000)};again(0)
+}
+poll();camera($('cam'),'/camera');camera($('armcam'),'/arm_camera');
+</script>
+</body>
+</html>

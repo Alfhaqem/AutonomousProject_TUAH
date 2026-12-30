@@ -24,6 +24,13 @@
     arm_over_after: 10.0         # s BLOCKED before the arm goes up
     arm_timeout: 20.0            # s to wait for the arm to fold before driving on anyway
     
+    resume_limit: 3.0            # m from the route, after manual driving the patrol only goes on closer than this
+
+    # dashboard
+    dashboard_host: 127.0.0.1    # only this computer; 0.0.0.0 = everyone on the network can drive TUAH
+    dashboard_port: 8080
+    manual_timeout: 0.5          # s without a drive command from the page before TUAH stops
+
     # patrol_logger
     log_dir: ~/tuah_ws/logs      # one new folder per run
 

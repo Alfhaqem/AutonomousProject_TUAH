@@ -68,7 +68,7 @@ class PatrolAlerts(Node):
         turned = abs(math.remainder(self.yaw - self.anchor[1], math.tau))
         if math.dist(self.position, self.anchor[0]) > 0.5 or turned > 0.5:
             self.anchor, self.moved_time = (self.position, self.yaw), now
-        elif self.state in ('AT_CHECKPOINT', 'DONE') and self.moved_time is not None:
+        elif self.state in ('AT_CHECKPOINT', 'DONE', 'MANUAL') and self.moved_time is not None:
             self.moved_time = now                   # standing still is right here
         if self.moved_time is not None and now - self.moved_time > self.p('blocked_time'):
             self.alert('BLOCKED', f'TUAH cannot move for {now - self.moved_time:.0f} s')

@@ -93,6 +93,20 @@ ros2 run ros_gz_sim create -world umpsa_campus -name person1 -x -835.1 -y -559.1
 
 The people detector looks at the camera image once a second. When it finds a person in two images in a row, it sends a PERSON alert and saves the photo in `~/tuah_ws/logs/people`. The topic `/camera/people` shows the image with a box around each person. The detector is the HOG people detector from OpenCV.
 
+### Dashboard
+
+Start the patrol, then open a second terminal:
+
+```bash
+ros2 launch tuah_patrol dashboard.launch.py
+```
+
+Open http://localhost:8080 in a browser on the same computer. The page shows both cameras, every sensor and whether it is working, what the LiDAR and depth camera see around TUAH, its place on the route, and the alerts.
+
+Press Manual to drive TUAH yourself. Hold a button on the page or use W, A, S, D or the arrow keys, and TUAH stops when you let go. You can also turn the camera head and lift the arm. Space or "Stop TUAH" stops it in any mode. Press Patrol to continue the route. TUAH must be less than 3 m from the route for that, because it could otherwise drive over a kerb on the way back.
+
+In Manual, TUAH does not stop for obstacles by itself. The page also works with `gazebo.launch.py` alone, without a patrol. The settings are in `tuah_patrol/config/patrol.yaml` under "dashboard".
+
 ### Watch what it is doing
 
 ```bash

@@ -70,6 +70,11 @@ class PatrolNode(Node):
         self.goal_left = 0.0    # metres left, from Nav2
         self.retry_time = 0.0
 
+        self.manual_done = False    # the patrol was already finished when a person took over
+        self.resume = False         # the person gave TUAH back, but the arm may still have to fold
+        self.create_subscription(String, '/patrol_mode', self.on_mode, 10)
+        self.alert_pub = self.create_publisher(String, '/patrol_alert', 10)
+
         self.create_subscription(Odometry, '/odometry/filtered', self.on_odom, 10)
         self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
         self.create_subscription(Image, '/depth/image_raw', self.on_depth, qos_profile_sensor_data)
@@ -139,7 +144,8 @@ class PatrolNode(Node):
         yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y ** 2 + q.z ** 2))
         self.pose = (pos.x, pos.y, yaw)
         self.pose_time = time.monotonic()
-        self.update_index()
+        if self.state != 'MANUAL':
+            self.update_index()
 
     def on_depth(self, image):
         """Keep what stands upright: the same distance over low_height of height. The road never looks like that."""
@@ -351,6 +357,10 @@ class PatrolNode(Node):
 
     def tick(self):
         """Run 10 times a second: decide what to do now."""
+        if self.state == 'MANUAL':
+            if self.resume:
+                self.take_over()
+            return                              # the person sends /cmd_vel now
         if self.nav2:
             self.tick_nav2()
             return
@@ -385,6 +395,47 @@ class PatrolNode(Node):
                 cmd = wanted
         self.cmd_pub.publish(cmd)
 
+    def on_mode(self, msg):
+        """Handle /patrol_mode: manual = a person drives, auto = back to the patrol."""
+        self.resume = msg.data == 'auto' and self.state == 'MANUAL'
+        if msg.data != 'manual' or self.state == 'MANUAL':
+            return
+        self.manual_done = self.state == 'DONE'
+        self.state = 'MANUAL'
+        if self.goal is not None:
+            self.goal.cancel_goal_async()
+        self.cmd_pub.publish(Twist())
+        self.pan_pub.publish(Float64())
+        self.move_arm([0.0] * len(ARM))
+        self.get_logger().info('MANUAL: a person drives TUAH')
+        self.report()
+
+    def take_over(self):
+        """Go back to the patrol, from the nearest route point before the next stop."""
+        if max(map(abs, self.arm)) > 0.1:       # never drive with the arm out
+            self.move_arm([0.0] * len(ARM))
+            return
+        self.resume = False
+        self.pan_pub.publish(Float64())
+        if not (self.nav2 or self.manual_done or self.pose is None):
+            first = self.stops[self.leg - 1][1] if self.leg else 0
+            off = {k: math.dist(self.pose[:2], self.lane[k]) for k in range(first, self.stops[self.leg][1] + 1)}
+            near = min(off.values())
+            if near > self.p('resume_limit'):   # the way back could go over a kerb or divider
+                text = f"drive TUAH to less than {self.p('resume_limit'):.0f} m from the route, now {near:.1f} m"
+                self.alert_pub.publish(String(data=f'CANNOT_RESUME | {text}'))
+                self.get_logger().warning(text)
+                return
+            # the way in and out of a stop can be side by side: stay close to where the patrol was
+            self.index = min((k for k in off if off[k] < near + 1.0), key=lambda k: abs(k - self.index))
+            self.route, self.pass_end = list(self.lane), -1
+            self.publish_route()
+            self.turning, self.seen_time, self.arm_start = False, None, None
+            self.ahead.extend([math.inf] * 3)   # the old distances were for the old place
+        self.state = 'DONE' if self.manual_done else 'DRIVING'
+        self.get_logger().info('back to the patrol')
+        self.report()
+
     def check_in(self):
         """TUAH is at a checkpoint: start looking around."""
         self.state = 'AT_CHECKPOINT'
@@ -418,12 +469,16 @@ class PatrolNode(Node):
             self.try_again('refused the goal')
             return
         self.goal = goal
+        if self.state == 'MANUAL':              # a person took over while Nav2 was still answering
+            goal.cancel_goal_async()
         self.get_logger().info(f'Nav2 drives to {self.stops[self.leg][0]}')
         goal.get_result_async().add_done_callback(self.on_goal_done)
 
     def on_goal_done(self, future):
         self.goal = None
-        if future.result().status == GoalStatus.STATUS_SUCCEEDED:
+        if self.state == 'MANUAL':
+            self.goal_sent = False              # sent again when the patrol goes on
+        elif future.result().status == GoalStatus.STATUS_SUCCEEDED:
             self.goal_sent = False
             self.check_in()
         else:

@@ -13,7 +13,8 @@ setup(
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/config', glob('config/*')),
 
-        ('share/' + package_name + '/launch', glob('launch/*.py')), 
+        ('share/' + package_name + '/launch', glob('launch/*.py')),
+        ('share/' + package_name + '/web', glob('web/*')),
     ],
     package_data={'': ['py.typed']},
     install_requires=['setuptools'],
@@ -34,6 +35,7 @@ setup(
             'route_markers = tuah_patrol.route_markers:main',
             'patrol_alerts = tuah_patrol.patrol_alerts:main',
             'random_people = tuah_patrol.random_people:main',
+            'dashboard = tuah_patrol.dashboard:main',
             'people_detector = tuah_patrol.people_detector:main',
         ],
     },
