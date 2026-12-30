@@ -182,19 +182,19 @@ local_costmap:
           data_type: "LaserScan"
           raytrace_max_range: 15.0
           obstacle_max_range: 12.0
-      low_layer:                     # own layer: the mast LiDAR looks over low things and would erase them
+      low_layer:                     # own layer: the LiDAR looks over low things and would erase them
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true
         observation_sources: low
         low:
-          topic: /low_obstacles      # from the patrol node: only what both low beams see
+          topic: /low_obstacles      # from the patrol node: low things the depth camera sees
           max_obstacle_height: 2.5
           clearing: true
           marking: true
           inf_is_valid: true         # nothing seen = free
           data_type: "LaserScan"
-          raytrace_max_range: 4.5
-          obstacle_max_range: 4.5
+          raytrace_max_range: 5.5
+          obstacle_max_range: 5.5     # below low_look: at 6.0 "nothing seen" became a wall 6 m ahead
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         inflation_radius: 1.5
@@ -228,19 +228,19 @@ global_costmap:
           data_type: "LaserScan"
           raytrace_max_range: 15.0
           obstacle_max_range: 12.0
-      low_layer:                     # own layer: the mast LiDAR looks over low things and would erase them
+      low_layer:                     # own layer: the LiDAR looks over low things and would erase them
         plugin: "nav2_costmap_2d::ObstacleLayer"
         enabled: true
         observation_sources: low
         low:
-          topic: /low_obstacles      # from the patrol node: only what both low beams see
+          topic: /low_obstacles      # from the patrol node: low things the depth camera sees
           max_obstacle_height: 2.5
           clearing: true
           marking: true
           inf_is_valid: true         # nothing seen = free
           data_type: "LaserScan"
-          raytrace_max_range: 4.5
-          obstacle_max_range: 4.5
+          raytrace_max_range: 5.5
+          obstacle_max_range: 5.5     # below low_look: at 6.0 "nothing seen" became a wall 6 m ahead
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         inflation_radius: 3.0        # wide band: A* keeps to the middle of the road, off kerbs and islands

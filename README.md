@@ -1,8 +1,8 @@
 # TUAH campus patrol robot
 
-TUAH is a four-wheeled robot that patrols the UMPSA Pekan campus in simulation. It drives from the main gate to each checkpoint, looks around with its camera, moves its arm, saves photos, and drives back to the gate. It drives around things in its lane, also low ones like a dog. If there is no room to pass, it stops and waits until the road is clear. It also waits for things that move, and sends an alert with a photo when the camera sees a person.
+TUAH is a four-wheeled robot that patrols the UMPSA Pekan campus in simulation. It drives from the main gate to each checkpoint, looks around with its camera, lifts the camera on its arm to look behind itself, saves photos, and drives back to the gate. It drives around things in its lane, also low ones like a dog. If there is no room to pass, it stops and waits until the road is clear. It also waits for things that move, and sends an alert with a photo when the camera sees a person.
 
-For our BFM4523 Autonomous Robotic System project we measured the robot, modelled it for RViz and Gazebo, added the camera head, a three-joint arm and a second LiDAR near the ground, and wrote the patrol software in ROS 2.
+For our BFM4523 Autonomous Robotic System project we measured the robot, modelled it for RViz and Gazebo, added the camera head, a three-joint arm with an inspection camera and a depth camera in the nose, and wrote the patrol software in ROS 2.
 
 Group members:
 
@@ -73,7 +73,7 @@ TUAH moves to the right, passes the box and goes back to its lane. If you make t
 gz service -s /world/umpsa_campus/remove --reqtype gz.msgs.Entity --reptype gz.msgs.Boolean --timeout 3000 --req 'name: "box1" type: MODEL'
 ```
 
-The LiDAR on the mast sees the box from 12 m, but only if it is taller than 1.7 m. For a low box, change the size to `<size>0.8 0.4 0.6</size>` in both places and `-z 1.0` to `-z 0.1`. The low LiDAR in the nose sees it from about 4 m, so TUAH first stops and then drives around it. It cannot see things lower than about 0.4 m. Both modes use the low LiDAR.
+The LiDAR sees the box from 12 m, but only if it is taller than 1.7 m. For a low box, change the size to `<size>0.8 0.4 0.6</size>` in both places and `-z 1.0` to `-z 0.1`. The depth camera in the nose sees it from about 6 m, and TUAH drives around it. It ignores things lower than about 0.3 m, because the kerbs are 0.15 m high. Both modes use the depth camera.
 
 TUAH only drives around things that stand still. If something moves, or is closer than 2.5 m, TUAH waits for it to leave. It does not drive backwards, so something that keeps coming can still reach it.
 
@@ -100,7 +100,7 @@ ros2 topic echo /patrol_status
 ros2 topic echo /patrol_alert
 ```
 
-The status shows the lap, the next checkpoint and the distance left. Alerts are sent when TUAH is blocked, leaves the route, leans more than 5 degrees or sees a person. Checkpoint times, position errors and photos are saved in `~/tuah_ws/logs`.
+The status shows the lap, the next checkpoint and the distance left. Alerts are sent when TUAH is blocked, leaves the route, leans more than 10 degrees or sees a person. Checkpoint times, position errors and photos are saved in `~/tuah_ws/logs`.
 
 ## Drive it yourself
 
@@ -124,11 +124,13 @@ Turn the camera head left with this command. The angle is in radians, up to 1.57
 ros2 topic pub --once /camera_pan std_msgs/msg/Float64 "{data: 1.0}"
 ```
 
-The arm has three joints: `/arm_turn` (-1.57 to 1.57), `/arm_shoulder` (0 to 1.57) and `/arm_elbow` (0 to 3.14). All at 0 means folded on the roof. To point it straight out to the left, turn it and then open the elbow:
+The arm carries an inspection camera (`/arm_camera/image_raw`) and lifts it to about 2.5 m, one metre higher than the normal camera. The patrol uses it in two cases. At every checkpoint it takes a photo of the road behind TUAH, which the normal camera cannot see. When the road stays blocked for 10 seconds, it turns to the front and takes a photo over the obstacle. The photos are saved with the others.
+
+The arm has three joints: `/arm_turn` (-3.14 to 3.14), `/arm_shoulder` (0 to 1.57) and `/arm_elbow` (0 to 3.14). All at 0 means folded on the roof. To lift the camera, open the elbow and raise the shoulder. The camera then looks behind TUAH:
 
 ```bash
-ros2 topic pub --once /arm_turn std_msgs/msg/Float64 "{data: 1.57}"
 ros2 topic pub --once /arm_elbow std_msgs/msg/Float64 "{data: 3.14}"
+ros2 topic pub --once /arm_shoulder std_msgs/msg/Float64 "{data: 1.4}"
 ```
 
 Send 0.0 to both to fold it again before you drive. The patrol node folds it by itself. The arm has no gripper, so it cannot pick things up.
@@ -164,14 +166,14 @@ All of these are from the simulation in December 2026. Positions are compared wi
 | Finished without help | yes | yes |
 | Distance | 9.42 km | 9.19 km |
 | Time | 104 min | 116 min |
-| Average distance from the checkpoint | 0.39 m | 0.45 m |
+| Average distance from the checkpoint | 0.40 m | 0.45 m |
 | Contact with buildings | 0 | 0 |
-| Smallest gap to a tall box | 0.63 m driving around it, 3.09 m when it stops | 0.90 m (drives around) |
-| Smallest gap to a low box | 0.35 m | 0.75 m |
+| Smallest gap to a tall box | 0.79 m driving around it, 3.09 m when it stops | 0.90 m (drives around) |
+| Smallest gap to a low box | 0.53 m driving around it, 0.27 m to one that moved and then stopped | 1.78 m |
 
-The Nav2 lap was driven before we added the arm. Nav2 drives a shorter way because it does not know the traffic rules. On the way back it goes around the main roundabout in the wrong direction. Its speed limit is 1.5 m/s and ours is 2.0 m/s, so the times are not a direct comparison.
+The Nav2 lap was driven before we added the arm and the depth camera. Nav2 drives a shorter way because it does not know the traffic rules. On the way back it goes around the main roundabout in the wrong direction. Its speed limit is 1.5 m/s and ours is 2.0 m/s, so the times are not a direct comparison.
 
-The boxes were tested in separate short runs. The largest lean of our node on the campus lap was 4.7 degrees. An earlier version took some sharp bends too wide and leaned 7 degrees, so TUAH now stays slow until the turn is finished.
+The boxes were tested in separate short runs. On the full lap our node stopped once for something that was not in the way: the depth camera took a kerb in a bend for an obstacle. It drove on by itself after 2 seconds. The largest lean of our node on the campus lap was 4.7 degrees. An earlier version took some sharp bends too wide and leaned 7 degrees, so TUAH now stays slow until the turn is finished.
 
 Before this lap we tested our node on two shorter routes. It drove five laps in a row (29 km) on one of them. On the other, a corner of TUAH lightly touched the building at Pusat Keselamatan while turning, so we moved that stop.
 

@@ -88,40 +88,32 @@
     </sensor>
   </gazebo>
 
-  <!-- Low LiDAR: two flat beams, 180 deg to the front, 10 Hz, 5 m. Something standing on the road is equally
-       far in both beams. The road itself, where it rises, is much closer in the lower beam (see patrol.py) -->
-  <xacro:macro name="low_beam" params="link topic">
-    <gazebo reference="${link}">
-      <sensor name="${topic}" type="gpu_lidar">
-        <topic>${topic}</topic>
-        <gz_frame_id>${link}</gz_frame_id>
-        <update_rate>10</update_rate>
-        <always_on>true</always_on>
-        <lidar>
-          <scan>
-            <horizontal>
-              <samples>361</samples>
-              <resolution>1</resolution>
-              <min_angle>-1.5708</min_angle>
-              <max_angle>1.5708</max_angle>
-            </horizontal>
-          </scan>
-          <range>
-            <min>0.1</min>
-            <max>5.0</max>
-            <resolution>0.01</resolution>
-          </range>
-          <noise>
-            <type>gaussian</type>
-            <mean>0.0</mean>
-            <stddev>0.01</stddev>
-          </noise>
-        </lidar>
-      </sensor>
-    </gazebo>
-  </xacro:macro>
-  <xacro:low_beam link="low_lidar_link" topic="low_scan"/>
-  <xacro:low_beam link="low_lidar_down_link" topic="low_scan_down"/>
+  <!-- Depth camera in the nose: 160x100, 87 deg view, 10 Hz, 0.2-6 m. Each pixel is a distance in metres -->
+  <gazebo reference="depth_camera_link">
+    <sensor name="depth_camera" type="depth_camera">
+      <topic>depth/image_raw</topic>
+      <gz_frame_id>depth_camera_link</gz_frame_id>
+      <update_rate>10</update_rate>
+      <always_on>true</always_on>
+      <camera>
+        <horizontal_fov>1.518</horizontal_fov>
+        <image>
+          <width>160</width>
+          <height>100</height>
+          <format>R_FLOAT32</format>
+        </image>
+        <clip>
+          <near>0.2</near>
+          <far>6.0</far>
+        </clip>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.01</stddev>
+        </noise>
+      </camera>
+    </sensor>
+  </gazebo>
 
   <!-- Patrol camera on the mast bulge: 640x480, 80 deg view, 15 Hz -->
   <gazebo reference="camera_link">

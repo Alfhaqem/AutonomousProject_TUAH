@@ -11,15 +11,33 @@ from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped, Twist
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import Odometry, Path
+import numpy as np
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from rclpy.signals import SignalHandlerOptions
-from sensor_msgs.msg import JointState, LaserScan
+from sensor_msgs.msg import Image, JointState, LaserScan
 from std_msgs.msg import Float64, String
 
 ARM = ['arm_turn', 'arm_shoulder', 'arm_elbow']       # all at 0 = folded
+
+
+def upright(depth, view, look, height, step=0.1):
+    """Return for every column of a depth image how far the nearest upright thing is (inf = nothing)."""
+    rows, cols = depth.shape
+    up = (rows / 2 - 0.5 - np.arange(rows)) * math.tan(view / 2) / (cols / 2)
+    v, u = np.nonzero((depth > 0.2) & (depth < look))       # also drops inf and nan
+    d = depth[v, u]
+    z, k = d * up[v], (d / step).astype(int)
+    shape = (int(look / step) + 2, cols)
+    top, bottom, first = (np.full(shape, x) for x in (-np.inf, np.inf, np.inf))
+    np.maximum.at(top, (k, u), z)
+    np.minimum.at(bottom, (k, u), z)
+    np.minimum.at(first, (k, u), d)
+    # two steps together, so a thing on the border between two steps is not missed
+    tall = np.maximum(top[:-1], top[1:]) - np.minimum(bottom[:-1], bottom[1:]) > height
+    return np.where(tall, np.minimum(first[:-1], first[1:]), np.inf).min(0)
 
 
 class PatrolNode(Node):
@@ -37,10 +55,9 @@ class PatrolNode(Node):
         self.scan_time = None
         self.ahead = deque([math.inf] * 3, maxlen=3)    # nearest obstacle ahead, last 3 scans
         self.blocked_time = -math.inf                   # when the road was last blocked
-        self.low = []           # low things: (x, y) seen from the mast LiDAR, like its own points
-        self.low_down = []      # the last ranges of the lower beam
+        self.low = []           # low things: (x, y) seen from the LiDAR, like its own points
         self.low_time = None
-        self.things = []        # everything the LiDARs see in front, in the odom frame
+        self.things = []        # everything the LiDAR and depth camera see in front, in the odom frame
         self.seen_time = None   # since when something stands in the lane ahead
         self.seen_at = None     # where it was then: if it moves, TUAH waits instead of going around it
         self.pass_end = -1      # route index where TUAH is back in its lane
@@ -55,10 +72,9 @@ class PatrolNode(Node):
 
         self.create_subscription(Odometry, '/odometry/filtered', self.on_odom, 10)
         self.create_subscription(LaserScan, '/scan', self.on_scan, qos_profile_sensor_data)
-        self.create_subscription(LaserScan, '/low_scan', self.on_low_scan, qos_profile_sensor_data)
-        self.create_subscription(LaserScan, '/low_scan_down', self.on_low_scan_down, qos_profile_sensor_data)
-        # what the low LiDAR really sees, for Nav2's costmaps
-        self.low_pub = self.create_publisher(LaserScan, '/low_obstacles', qos_profile_sensor_data)
+        self.create_subscription(Image, '/depth/image_raw', self.on_depth, qos_profile_sensor_data)
+        # the low things in the depth image, for Nav2's costmaps and RViz
+        self.low_pub = self.create_publisher(LaserScan, '/low_obstacles', 10)
         # transient local = RViz still gets the route if it subscribes late (like /map)
         self.route_pub = self.create_publisher(
             Path, '/patrol_route', QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -67,6 +83,8 @@ class PatrolNode(Node):
         self.pan_pub = self.create_publisher(Float64, '/camera_pan', 10)
         self.arm_pubs = [self.create_publisher(Float64, f'/{j}', 10) for j in ARM]
         self.arm = [0.0] * len(ARM)             # where the arm really is
+        self.stopped_time = 0.0                 # when TUAH became BLOCKED
+        self.arm_start = None                   # when the arm went up to look over an obstacle, once per block
         self.create_subscription(JointState, '/joint_states', self.on_joints, qos_profile_sensor_data)
         self.status_pub = self.create_publisher(String, '/patrol_status', 10)
         self.create_timer(0.1, self.tick)
@@ -123,27 +141,25 @@ class PatrolNode(Node):
         self.pose_time = time.monotonic()
         self.update_index()
 
-    def on_low_scan_down(self, scan):
-        self.low_down = scan.ranges
-
-    def on_low_scan(self, scan):
-        """Keep what is really standing on the road. Where only one beam hits, it is the road going up."""
-        self.low = []
-        look, match, seen = self.p('low_look'), self.p('low_match'), []
-        for i, (r, down) in enumerate(zip(scan.ranges, self.low_down)):
-            if scan.range_min < r < look and abs(r - down) < match:
-                a = scan.angle_min + i * scan.angle_increment
-                self.low.append((self.p('low_from_lidar') + r * math.cos(a), r * math.sin(a)))
-                seen.append(r)
-            else:
-                seen.append(math.inf if r >= look else math.nan)    # inf = free, nan = the road, so unknown
+    def on_depth(self, image):
+        """Keep what stands upright: the same distance over low_height of height. The road never looks like that."""
+        look, view = self.p('low_look'), self.p('low_view')
+        depth = np.frombuffer(image.data, np.float32).reshape(image.height, image.width)
+        near = upright(depth, view, look, self.p('low_height'))     # per column, inf = nothing
+        f = image.width / 2 / math.tan(view / 2)
+        side = (image.width / 2 - 0.5 - np.arange(image.width)) / f                 # + = left
+        self.low = [(self.p('low_from_lidar') + d, d * s) for d, s in zip(near, side) if d < look]
         self.low_time = time.monotonic()
-        if self.nav2:
-            scan.ranges = seen
-            self.low_pub.publish(scan)
+
+        scan = LaserScan(header=image.header, angle_min=-view / 2, angle_max=view / 2, range_min=0.1, range_max=look)
+        scan.angle_increment = view / (image.width - 1)
+        angles = scan.angle_min + np.arange(image.width) * scan.angle_increment
+        ranges = near[np.abs(side[:, None] - np.tan(angles)).argmin(0)] / np.cos(angles)
+        scan.ranges = np.where(ranges < look, ranges, math.inf).astype(np.float32).tolist()
+        self.low_pub.publish(scan)
 
     def at_road_edge(self, point):
-        """Say whether this is a divider or kerb beside the road. Only the low LiDAR sees those."""
+        """Say whether this is a divider or kerb beside the road. Only the depth camera sees those."""
         ks = range(max(self.index - 2, 0), min(self.index + 12, len(self.lane) - 1))
         k = min(ks, key=lambda k: math.dist(point, self.lane[k]))
         a, b = self.lane[max(k - 1, 0)], self.lane[k + 1]
@@ -341,7 +357,7 @@ class PatrolNode(Node):
         if self.pose is None or self.scan_time is None or self.low_time is None:
             return
         if time.monotonic() - min(self.pose_time, self.scan_time, self.low_time) > self.p('data_timeout'):
-            self.get_logger().warning('no position or no LiDAR: stopping', throttle_duration_sec=2.0)
+            self.get_logger().warning('no position, LiDAR or depth image: stopping', throttle_duration_sec=2.0)
             self.cmd_pub.publish(Twist())       # never drive blind
             return
         if self.state in ('DRIVING', 'BLOCKED') and self.arrived():
@@ -350,7 +366,8 @@ class PatrolNode(Node):
             self.look_around()
         cmd = Twist()                           # zero = stand still
         if self.state in ('DRIVING', 'BLOCKED'):
-            if self.seen_time is not None and time.monotonic() - self.seen_time > self.p('pass_wait'):
+            arm_busy = self.look_over()
+            if not arm_busy and self.seen_time is not None and time.monotonic() - self.seen_time > self.p('pass_wait'):
                 self.seen_time = time.monotonic()       # if there is no room, look again after pass_wait
                 # too close = it came to TUAH by itself: wait until it leaves
                 far_enough = min(self.ahead) - self.p('bumper_from_lidar') > self.p('pass_min')
@@ -358,8 +375,9 @@ class PatrolNode(Node):
                     self.seen_time = None
                     self.ahead.extend([math.inf] * 3)   # the old distances were for the old route
             wanted = self.pursuit_cmd()
-            state = 'BLOCKED' if self.road_blocked(wanted.linear.x) else 'DRIVING'
+            state = 'BLOCKED' if self.road_blocked(wanted.linear.x) or arm_busy else 'DRIVING'
             if state != self.state:
+                self.stopped_time, self.arm_start = time.monotonic(), None
                 gap = self.ahead[-1] - self.p('bumper_from_lidar')
                 self.get_logger().info(f'{state}: nearest thing ahead is {gap:.1f} m from the bumper')
                 self.state = state
@@ -433,6 +451,21 @@ class PatrolNode(Node):
         for pub, a in zip(self.arm_pubs, angles):
             pub.publish(Float64(data=a))
 
+    def look_over(self):
+        """Road blocked for a while: lift the arm and look over the obstacle. True = the arm is not folded yet."""
+        poses, n = self.p('arm_over'), len(ARM)
+        now = time.monotonic()
+        if self.arm_start is None:
+            if self.state != 'BLOCKED' or now - self.stopped_time < self.p('arm_over_after'):
+                return False
+            self.arm_start = now
+            self.get_logger().info('the arm looks over the obstacle')
+        i = int((now - self.arm_start) / self.p('look_time'))
+        last = len(poses) // n - 1
+        self.move_arm(poses[n * min(i, last):n * (min(i, last) + 1)])
+        # never drive with the arm out
+        return i < last or max(map(abs, self.arm)) > 0.1 and i < last + self.p('arm_timeout') / self.p('look_time')
+
     def look_around(self):
         """Hold each camera angle and arm pose for look_time seconds, then go to the next stop."""
         angles, poses, n = self.p('look_angles'), self.p('arm_poses'), len(ARM)
@@ -453,7 +486,7 @@ class PatrolNode(Node):
 
     def report(self):
         if self.pose is None or self.scan_time is None or self.low_time is None:
-            self.get_logger().info('waiting for /odometry/filtered, /scan and /low_scan ...')
+            self.get_logger().info('waiting for /odometry/filtered, /scan and /depth/image_raw ...')
             return
         name, i, lap = self.stops[self.leg]
         left = self.goal_left if self.nav2 else self.metres[i] - self.metres[self.index]

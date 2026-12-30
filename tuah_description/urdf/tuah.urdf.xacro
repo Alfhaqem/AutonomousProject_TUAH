@@ -118,24 +118,17 @@
     <origin xyz="-0.142 0 1.395"/>
   </joint>
 
-  <!-- Low LiDAR in the nose, 0.4 m above the ground: sees what is too low for the one on the mast -->
-  <link name="low_lidar_link">
+  <!-- Depth camera in the nose, 0.4 m above the ground: sees what is too low for the LiDAR on the mast -->
+  <link name="depth_camera_link">
     <visual>
-      <geometry><cylinder radius="0.05" length="0.06"/></geometry>
+      <geometry><box size="0.04 0.16 0.05"/></geometry>
       <material name="sensor"/>
     </visual>
   </link>
-  <joint name="low_lidar_joint" type="fixed">
+  <joint name="depth_camera_joint" type="fixed">
     <parent link="base_link"/>
-    <child link="low_lidar_link"/>
+    <child link="depth_camera_link"/>
     <origin xyz="1.52 0 0.1"/>
-  </joint>
-  <!-- Its second beam points 3 degrees down -->
-  <link name="low_lidar_down_link"/>
-  <joint name="low_lidar_down_joint" type="fixed">
-    <parent link="low_lidar_link"/>
-    <child link="low_lidar_down_link"/>
-    <origin xyz="0 0 0" rpy="0 0.0524 0"/>
   </joint>
 
   <link name="imu_link"/>

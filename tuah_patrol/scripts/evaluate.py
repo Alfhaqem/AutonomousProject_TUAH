@@ -39,6 +39,7 @@ def gap(scan):
     ok = (r > scan.range_min) & (r < scan.range_max)
     x, y = r[ok] * np.cos(a[ok]) + LIDAR_X, r[ok] * np.sin(a[ok])
     d = np.hypot(np.maximum(abs(x) - FRONT, 0), np.maximum(abs(y) - SIDE, 0))
+    d = d[d > 0]        # points inside the outline are TUAH's own arm when it is up
     return d.min() if len(d) else np.nan
 
 

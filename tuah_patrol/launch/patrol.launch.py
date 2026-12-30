@@ -67,7 +67,7 @@ def generate_launch_description():
         # 9. Record the run for the Phase 8 plots. No camera pictures: they are huge and the logger saves photos
         ExecuteProcess(
             cmd=['ros2', 'bag', 'record', '-o', bag, '--topics',
-                 '/odom', '/odometry/filtered', '/ground_truth', '/cmd_vel', '/scan', '/low_scan', '/low_scan_down',
+                 '/odom', '/odometry/filtered', '/ground_truth', '/cmd_vel', '/scan', '/low_obstacles',
                  '/imu', '/patrol_status', '/patrol_alert', '/camera_pan', '/joint_states',
                  '/tf', '/tf_static', '/clock'],
             output='screen', condition=IfCondition(LaunchConfiguration('record'))),

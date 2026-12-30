@@ -33,13 +33,17 @@ class PatrolLogger(Node):
         self.pan = None         # where the camera should point
         self.camera = None      # where the camera points now
         self.row = None         # the CSV row of the stop TUAH is at; None while driving
-        self.photos = {}        # left / right / ahead -> file name
+        self.photos = {}        # left / right / ahead / behind -> file name
+        self.state = ''
+        self.arm = None         # (turn, shoulder, elbow) now
+        self.blocked_photo = False      # one photo from above per time the road is blocked
 
         for topic in ('/ground_truth', '/odometry/filtered', '/odom'):
             self.create_subscription(Odometry, topic, lambda msg, t=topic: self.odom.update({t: msg}), 10)
         self.create_subscription(Float64, '/camera_pan', self.on_pan, 10)
         self.create_subscription(JointState, '/joint_states', self.on_joints, 10)
         self.create_subscription(Image, '/camera/image_raw', self.on_image, qos_profile_sensor_data)
+        self.create_subscription(Image, '/arm_camera/image_raw', self.on_arm_image, qos_profile_sensor_data)
         self.create_subscription(String, '/patrol_status', self.on_status, 10)
         self.get_logger().info(f'logging to {self.folder}')
 
@@ -53,10 +57,14 @@ class PatrolLogger(Node):
     def on_joints(self, msg):
         if 'camera_pan_joint' in msg.name:
             self.camera = msg.position[msg.name.index('camera_pan_joint')]
+            self.arm = [msg.position[msg.name.index(f'arm_{j}_joint')] for j in ('turn', 'shoulder', 'elbow')]
 
     def on_status(self, msg):
         """Start a row when TUAH arrives, save it when TUAH leaves."""
         lap, name, state, _ = msg.data.split(' | ')     # lap 1/5 | to NAME | STATE | N m left
+        self.state = state
+        if state != 'BLOCKED':
+            self.blocked_photo = False
         if state != 'AT_CHECKPOINT':
             self.save_row()
         elif self.row is None:
@@ -95,12 +103,27 @@ class PatrolLogger(Node):
         if self.row is None or self.pan is None or self.camera is None or abs(self.camera - self.pan) > 0.05:
             return
         side = 'left' if self.pan > 0.1 else 'right' if self.pan < -0.1 else 'ahead'
-        if side in self.photos:
-            return
+        self.checkpoint_photo(side, msg)
+
+    def checkpoint_photo(self, side, msg):
         file = f"lap{self.row['lap']}_cp{self.row['checkpoint']}_{side}.png"
-        os.makedirs(os.path.join(self.folder, 'photos'), exist_ok=True)
-        if cv2.imwrite(os.path.join(self.folder, 'photos', file), self.bridge.imgmsg_to_cv2(msg, 'bgr8')):
+        if side not in self.photos and self.save_photo(file, msg):
             self.photos[side] = file
+
+    def save_photo(self, file, msg):
+        os.makedirs(os.path.join(self.folder, 'photos'), exist_ok=True)
+        return cv2.imwrite(os.path.join(self.folder, 'photos', file), self.bridge.imgmsg_to_cv2(msg, 'bgr8'))
+
+    def on_arm_image(self, msg):
+        """Take a photo from above once the arm is up: behind TUAH at a stop, over the obstacle when blocked."""
+        if self.arm is None or self.arm[1] < 1.35 or self.arm[2] < 3.09:
+            return
+        if self.row is not None and abs(self.arm[0]) < 0.05:
+            self.checkpoint_photo('behind', msg)
+        elif self.state == 'BLOCKED' and self.arm[0] > 3.09 and not self.blocked_photo:
+            file = time.strftime('blocked_%H-%M-%S.png')
+            self.blocked_photo = self.save_photo(file, msg)
+            self.get_logger().info(f'photo over the obstacle: {file}')
 
     def save_row(self):
         if self.row is None:

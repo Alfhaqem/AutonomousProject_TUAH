@@ -17,8 +17,11 @@
     resume_after: 2.0            # s the road must stay clear
     look_angles: [1.2, -1.2, 0.0]  # rad: left, right, ahead
     look_time: 4.0               # s per angle
-    # arm at the same time as each look angle: turn, shoulder, elbow (rad). Straighten, lift, fold
-    arm_poses: [1.57, 0.0, 3.14,  1.57, 0.45, 3.14,  0.0, 0.0, 0.0]
+    # arm at the same time as each look angle: turn, shoulder, elbow (rad). Its camera looks behind TUAH, then it folds
+    arm_poses: [0.0, 1.4, 3.14,  0.0, 1.4, 3.14,  0.0, 0.0, 0.0]
+    # when the road stays blocked: up, turn to the front to look over the obstacle, turn back, fold
+    arm_over: [0.0, 1.4, 3.14,  3.14, 1.4, 3.14,  0.0, 1.4, 3.14,  0.0, 0.0, 0.0]
+    arm_over_after: 10.0         # s BLOCKED before the arm goes up
     arm_timeout: 20.0            # s to wait for the arm to fold before driving on anyway
     
     # patrol_logger
@@ -31,7 +34,7 @@
     # patrol_alerts
     blocked_time: 10.0           # s standing still while it should be driving
     off_route_limit: 4.0         # m from the route
-    tilt_limit: 5.0              # degrees, the ground along the route is 4.3 at most
+    tilt_limit: 10.0             # degrees, the ground along the route is 4.3 at most
     alert_cooldown: 30.0         # s before the same alert is sent again
     
     # people_detector (photos go to log_dir/people)
@@ -66,10 +69,11 @@
     lidar_x: -0.142              # m, LiDAR is this far behind TUAH's centre
     braking: 1.0                 # m/s2, assumed when stopping for an obstacle
 
-    # low LiDAR in the nose, for things the one on the mast looks over
-    low_from_lidar: 1.662        # m, it is this far ahead of the mast LiDAR
-    low_look: 4.5                # m, farther away the road itself gets in the way
-    low_match: 0.4               # m, both beams must agree this well, else it is the road going up
+    # depth camera in the nose, for things the LiDAR on the mast looks over
+    low_from_lidar: 1.662        # m, it is this far ahead of the LiDAR
+    low_view: 1.518              # rad, how wide the depth camera sees (tuah.gazebo.xacro)
+    low_look: 6.0                # m
+    low_height: 0.25             # m, lower things are ignored (the kerbs are 0.15 m high)
     low_side: 0.1                # m beside TUAH that must be free (small: the dividers are close to the lane)
     road_edge: 1.1               # m from the lane to the nearest divider or kerb
 

@@ -78,7 +78,7 @@ class RandomPeople(Node):
         return start, end
 
     def blocked(self, start, end, x, y, yaw):
-        """Check if the mast LiDAR sees something within 1 m of the walk."""
+        """Check if the LiDAR sees something within 1 m of the walk."""
         r = np.array(self.scan.ranges)
         a = yaw + self.scan.angle_min + np.arange(len(r)) * self.scan.angle_increment
         ok = np.isfinite(r)
