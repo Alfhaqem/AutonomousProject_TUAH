@@ -3,7 +3,7 @@ import os
 import time
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, TimerAction
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, GroupAction, IncludeLaunchDescription, TimerAction
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EqualsSubstitution, LaunchConfiguration, PathJoinSubstitution
@@ -20,6 +20,7 @@ def generate_launch_description():
         DeclareLaunchArgument('laps', default_value='1', description='laps to drive (replaces laps in patrol.yaml)'),
         DeclareLaunchArgument('mode', default_value='follow_route', description='follow_route or nav2'),
         DeclareLaunchArgument('record', default_value='false', description='true = record the run in ~/tuah_ws/bags'),
+        DeclareLaunchArgument('people', default_value='false', description='true = people walk across the road'),
 
         # 1. Gazebo, TUAH, the bridge, the EKF, GPS and RViz
         IncludeLaunchDescription(
@@ -53,10 +54,21 @@ def generate_launch_description():
         Node(package='tuah_patrol', executable='people_detector', output='screen',
              parameters=[PathJoinSubstitution([patrol, 'config', 'patrol.yaml'])]),
 
-        # 8. Record the run for the Phase 8 plots. No camera pictures: they are huge and the logger saves photos
+        # 8. Only with people:=true: one person, moved to random places in front of TUAH
+        GroupAction(condition=IfCondition(LaunchConfiguration('people')), actions=[
+            Node(package='ros_gz_sim', executable='create', output='screen',
+                 arguments=['-world', 'umpsa_campus', '-name', 'walker', '-z', '-50',
+                            '-file', PathJoinSubstitution([gz, 'models', 'person', 'model.sdf'])]),
+            Node(package='ros_gz_bridge', executable='parameter_bridge', name='walker_bridge',
+                 arguments=['/world/umpsa_campus/set_pose@ros_gz_interfaces/srv/SetEntityPose']),
+            Node(package='tuah_patrol', executable='random_people', output='screen',
+                 parameters=[PathJoinSubstitution([patrol, 'config', 'patrol.yaml'])])]),
+
+        # 9. Record the run for the Phase 8 plots. No camera pictures: they are huge and the logger saves photos
         ExecuteProcess(
             cmd=['ros2', 'bag', 'record', '-o', bag, '--topics',
                  '/odom', '/odometry/filtered', '/ground_truth', '/cmd_vel', '/scan', '/low_scan', '/low_scan_down',
-                 '/imu', '/patrol_status', '/patrol_alert', '/camera_pan', '/tf', '/tf_static', '/clock'],
+                 '/imu', '/patrol_status', '/patrol_alert', '/camera_pan', '/joint_states',
+                 '/tf', '/tf_static', '/clock'],
             output='screen', condition=IfCondition(LaunchConfiguration('record'))),
     ])

@@ -17,6 +17,9 @@
     resume_after: 2.0            # s the road must stay clear
     look_angles: [1.2, -1.2, 0.0]  # rad: left, right, ahead
     look_time: 4.0               # s per angle
+    # arm at the same time as each look angle: turn, shoulder, elbow (rad). Straighten, lift, fold
+    arm_poses: [1.57, 0.0, 3.14,  1.57, 0.45, 3.14,  0.0, 0.0, 0.0]
+    arm_timeout: 20.0            # s to wait for the arm to fold before driving on anyway
     
     # patrol_logger
     log_dir: ~/tuah_ws/logs      # one new folder per run
@@ -38,6 +41,13 @@
     people_height: 1.3           # m, smaller things are not people (road markings look like legs)
     camera_height: 1.5           # m above the road
     people_images: 2             # images in a row that must show a person
+
+    # random_people (only with people:=true)
+    walker_gap: [100.0, 400.0]   # m that TUAH drives between two people
+    walker_speed: [1.1, 1.4]     # m/s
+    walker_ahead: 12.0           # m in front of TUAH
+    walker_side: 4.5             # m beside the lane, where the person starts and ends
+    walker_stop_gap: 30.0        # m from a checkpoint, no people closer than this
 
     # pure pursuit
     lookahead_bend: 3.0          # m, in a bend (shorter = cuts the corner less)

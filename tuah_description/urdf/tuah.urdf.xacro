@@ -183,6 +183,7 @@
     <origin xyz="${0.024 - cam_x} 0 ${1.19 - cam_z}"/>
   </joint>
 
+  <xacro:include filename="$(find tuah_description)/urdf/tuah_arm.xacro"/>
   <xacro:include filename="$(find tuah_description)/urdf/tuah.gazebo.xacro"/>
   <xacro:include filename="$(find tuah_description)/urdf/tuah_camera.gazebo.xacro"/>
 

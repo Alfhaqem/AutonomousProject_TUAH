@@ -1,8 +1,8 @@
 # TUAH campus patrol robot
 
-TUAH is a four-wheeled robot that patrols the UMPSA Pekan campus in simulation. It drives from the main gate to each checkpoint, looks around with its camera, saves photos, and drives back to the gate. It drives around things in its lane, also low ones like a dog. If there is no room to pass, it stops and waits until the road is clear. It also waits for things that move, and sends an alert with a photo when the camera sees a person.
+TUAH is a four-wheeled robot that patrols the UMPSA Pekan campus in simulation. It drives from the main gate to each checkpoint, looks around with its camera, moves its arm, saves photos, and drives back to the gate. It drives around things in its lane, also low ones like a dog. If there is no room to pass, it stops and waits until the road is clear. It also waits for things that move, and sends an alert with a photo when the camera sees a person.
 
-For our BFM4523 Autonomous Robotic System project we measured the robot, modelled it for RViz and Gazebo, added the camera head and a second LiDAR near the ground, and wrote the patrol software in ROS 2.
+For our BFM4523 Autonomous Robotic System project we measured the robot, modelled it for RViz and Gazebo, added the camera head, a three-joint arm and a second LiDAR near the ground, and wrote the patrol software in ROS 2.
 
 Group members:
 
@@ -13,7 +13,7 @@ Group members:
 
 ![One recorded lap of the campus](docs/campus_lap.png)
 
-The blue line is where TUAH drove on one recorded lap, 9.4 km with seven checkpoints. The orange line is where it would think it was if it only counted wheel turns, which is why it also uses an IMU and GPS.
+The blue line is where TUAH drove on one recorded lap, 9.4 km with seven checkpoints. The grey line under it is the planned route.
 
 ## What you need
 
@@ -51,6 +51,7 @@ The patrol goes around the whole campus: 9.5 km with seven checkpoints and back 
 | `mode` | `follow_route` (our own node) or `nav2` | `follow_route` |
 | `laps` | 1 or more | `1` |
 | `record` | `true` saves a bag in `~/tuah_ws/bags` | `false` |
+| `people` | `true` lets people walk across the road at random places | `false` |
 
 On a computer with both Intel and NVIDIA graphics, put this in front of the launch command to use the NVIDIA card:
 
@@ -76,7 +77,15 @@ The LiDAR on the mast sees the box from 12 m, but only if it is taller than 1.7 
 
 TUAH only drives around things that stand still. If something moves, or is closer than 2.5 m, TUAH waits for it to leave. It does not drive backwards, so something that keeps coming can still reach it.
 
-### Put a person on the road
+### People on the road
+
+```bash
+ros2 launch tuah_patrol patrol.launch.py people:=true
+```
+
+Every 100 to 400 m a person walks across the lane about 12 m in front of TUAH. The place, side and speed are random. TUAH waits until the person has passed, sends an alert and saves a photo. The distances are in `patrol.yaml` under `random_people`. There is one person at a time, and only on straight road away from walls and checkpoints.
+
+### Put one person at a fixed place
 
 ```bash
 ros2 run ros_gz_sim create -world umpsa_campus -name person1 -x -835.1 -y -559.1 -z -0.1 -file $(ros2 pkg prefix tuah_gazebo)/share/tuah_gazebo/models/person/model.sdf
@@ -115,6 +124,15 @@ Turn the camera head left with this command. The angle is in radians, up to 1.57
 ros2 topic pub --once /camera_pan std_msgs/msg/Float64 "{data: 1.0}"
 ```
 
+The arm has three joints: `/arm_turn` (-1.57 to 1.57), `/arm_shoulder` (0 to 1.57) and `/arm_elbow` (0 to 3.14). All at 0 means folded on the roof. To point it straight out to the left, turn it and then open the elbow:
+
+```bash
+ros2 topic pub --once /arm_turn std_msgs/msg/Float64 "{data: 1.57}"
+ros2 topic pub --once /arm_elbow std_msgs/msg/Float64 "{data: 3.14}"
+```
+
+Send 0.0 to both to fold it again before you drive. The patrol node folds it by itself. The arm has no gripper, so it cannot pick things up.
+
 To see only the robot model and its joints in RViz:
 
 ```bash
@@ -144,14 +162,14 @@ All of these are from the simulation in December 2026. Positions are compared wi
 | One lap of the whole campus | Our node | Nav2 |
 |---|---|---|
 | Finished without help | yes | yes |
-| Distance | 9.43 km | 9.19 km |
+| Distance | 9.42 km | 9.19 km |
 | Time | 104 min | 116 min |
-| Average distance from the checkpoint | 0.40 m | 0.45 m |
+| Average distance from the checkpoint | 0.39 m | 0.45 m |
 | Contact with buildings | 0 | 0 |
 | Smallest gap to a tall box | 0.63 m driving around it, 3.09 m when it stops | 0.90 m (drives around) |
 | Smallest gap to a low box | 0.35 m | 0.75 m |
 
-Nav2 drives a shorter way because it does not know the traffic rules. On the way back it goes around the main roundabout in the wrong direction. Its speed limit is 1.5 m/s and ours is 2.0 m/s, so the times are not a direct comparison.
+The Nav2 lap was driven before we added the arm. Nav2 drives a shorter way because it does not know the traffic rules. On the way back it goes around the main roundabout in the wrong direction. Its speed limit is 1.5 m/s and ours is 2.0 m/s, so the times are not a direct comparison.
 
 The boxes were tested in separate short runs. The largest lean of our node on the campus lap was 4.7 degrees. An earlier version took some sharp bends too wide and leaned 7 degrees, so TUAH now stays slow until the turn is finished.
 
@@ -169,7 +187,7 @@ python3 ~/tuah_ws/src/AutonomousProject_TUAH/tuah_patrol/scripts/evaluate.py <ba
 |---|---|
 | `tuah_description` | Robot model (URDF), meshes and RViz settings |
 | `tuah_gazebo` | Campus world, person model, sensor bridge, position filter, SLAM and Nav2 settings, maps |
-| `tuah_patrol` | Patrol node, logger, alerts, people detector, RViz markers, routes and the evaluation script |
+| `tuah_patrol` | Patrol node, logger, alerts, people detector, random people, RViz markers, routes and the evaluation script |
 | `blender` | Scripts and data that build the campus |
 
 The campus is flat in the source data, so we added uneven ground of up to 0.5 m.

@@ -16,8 +16,10 @@ from rclpy.action import ActionClient
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
 from rclpy.signals import SignalHandlerOptions
-from sensor_msgs.msg import LaserScan
+from sensor_msgs.msg import JointState, LaserScan
 from std_msgs.msg import Float64, String
+
+ARM = ['arm_turn', 'arm_shoulder', 'arm_elbow']       # all at 0 = folded
 
 
 class PatrolNode(Node):
@@ -63,6 +65,9 @@ class PatrolNode(Node):
         self.publish_route()
         self.cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
         self.pan_pub = self.create_publisher(Float64, '/camera_pan', 10)
+        self.arm_pubs = [self.create_publisher(Float64, f'/{j}', 10) for j in ARM]
+        self.arm = [0.0] * len(ARM)             # where the arm really is
+        self.create_subscription(JointState, '/joint_states', self.on_joints, qos_profile_sensor_data)
         self.status_pub = self.create_publisher(String, '/patrol_status', 10)
         self.create_timer(0.1, self.tick)
         self.create_timer(1.0, self.report)
@@ -417,14 +422,27 @@ class PatrolNode(Node):
             rclpy.spin_until_future_complete(self, self.goal.cancel_goal_async(), timeout_sec=1.0)
         self.cmd_pub.publish(Twist())           # DiffDrive keeps the last command: send a stop
         self.pan_pub.publish(Float64())         # camera ahead
+        self.move_arm([0.0] * len(ARM))
         time.sleep(0.2)
 
+    def on_joints(self, msg):
+        if 'arm_turn_joint' in msg.name:
+            self.arm = [msg.position[msg.name.index(f'{j}_joint')] for j in ARM]
+
+    def move_arm(self, angles):
+        for pub, a in zip(self.arm_pubs, angles):
+            pub.publish(Float64(data=a))
+
     def look_around(self):
-        """Point the camera at each look angle for look_time seconds, then go to the next stop."""
-        angles = self.p('look_angles')
-        i = int((time.monotonic() - self.look_start) / self.p('look_time'))
+        """Hold each camera angle and arm pose for look_time seconds, then go to the next stop."""
+        angles, poses, n = self.p('look_angles'), self.p('arm_poses'), len(ARM)
+        waited = time.monotonic() - self.look_start
+        i = int(waited / self.p('look_time'))
         if i < len(angles):
             self.pan_pub.publish(Float64(data=angles[i]))
+            self.move_arm(poses[n * i:n * (i + 1)])
+        elif max(map(abs, self.arm)) > 0.1 and waited < self.p('look_time') * len(angles) + self.p('arm_timeout'):
+            self.move_arm([0.0] * n)            # never drive with the arm out
         elif self.leg + 1 < len(self.stops):
             self.leg += 1
             self.state = 'DRIVING'

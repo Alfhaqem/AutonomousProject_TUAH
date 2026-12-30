@@ -1,0 +1,96 @@
+<?xml version="1.0"?>
+<!-- Arm on the roof behind the camera head: turn, shoulder, elbow. All angles 0 = folded on the roof.
+     Command: std_msgs/Float64 in radians on /arm_turn (+ = left), /arm_shoulder (+ = up), /arm_elbow (3.14 = straight).
+     The mast LiDAR looks over the folded arm. Raised higher than 0.65 m above the roof, the arm is in its view. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:property name="arm_x" value="-0.55"/>
+  <xacro:property name="arm_z" value="0.744"/>       <!-- body roof -->
+  <xacro:property name="arm_up" value="0.50"/>       <!-- upper arm, shoulder to elbow -->
+  <xacro:property name="arm_fore" value="0.42"/>     <!-- forearm, elbow to tip -->
+
+  <material name="arm"><color rgba="0.95 0.7 0.1 1"/></material>
+
+  <!-- One bar along x from its joint, with a round joint cover. dir = 1 forward, -1 backward. Masses are ESTIMATES -->
+  <xacro:macro name="arm_bar" params="name length dir m">
+    <link name="${name}">
+      <visual>
+        <origin xyz="${dir*length/2} 0 0"/>
+        <geometry><box size="${length} 0.06 0.06"/></geometry>
+        <material name="arm"/>
+      </visual>
+      <visual>
+        <origin rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="0.05" length="0.07"/></geometry>
+        <material name="tyre"/>
+      </visual>
+      <collision>
+        <origin xyz="${dir*length/2} 0 0"/>
+        <geometry><box size="${length} 0.06 0.06"/></geometry>
+      </collision>
+      <inertial>
+        <origin xyz="${dir*length/2} 0 0"/>
+        <mass value="${m}"/>
+        <xacro:box_inertia m="${m}" x="${length}" y="0.06" z="0.06"/>
+      </inertial>
+    </link>
+  </xacro:macro>
+
+  <xacro:macro name="arm_joint" params="name parent child xyz axis upper lower">
+    <joint name="${name}_joint" type="revolute">
+      <parent link="${parent}"/>
+      <child link="${child}"/>
+      <origin xyz="${xyz}"/>
+      <axis xyz="${axis}"/>
+      <limit lower="${lower}" upper="${upper}" effort="150" velocity="1.5"/>
+      <dynamics damping="2.0"/>
+    </joint>
+    <gazebo>
+      <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+        <joint_name>${name}_joint</joint_name>
+        <topic>${name}</topic>
+        <initial_position>0.0</initial_position>
+        <use_velocity_commands>true</use_velocity_commands>
+        <p_gain>3.0</p_gain>
+        <cmd_max>1.5</cmd_max>
+        <cmd_min>-1.5</cmd_min>
+      </plugin>
+    </gazebo>
+  </xacro:macro>
+
+  <link name="arm_base">
+    <visual>
+      <origin xyz="0 0 0.05"/>
+      <geometry><cylinder radius="0.09" length="0.10"/></geometry>
+      <material name="tyre"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0.05"/>
+      <geometry><cylinder radius="0.09" length="0.10"/></geometry>
+    </collision>
+    <inertial>
+      <origin xyz="0 0 0.05"/>
+      <mass value="4.0"/>
+      <xacro:box_inertia m="4.0" x="0.16" y="0.16" z="0.10"/>
+    </inertial>
+  </link>
+  <xacro:arm_bar name="upper_arm" length="${arm_up}" dir="-1" m="2.0"/>
+  <xacro:arm_bar name="forearm" length="${arm_fore}" dir="1" m="1.5"/>
+
+  <link name="arm_tip">
+    <visual>
+      <geometry><sphere radius="0.05"/></geometry>
+      <material name="sensor"/>
+    </visual>
+  </link>
+  <joint name="arm_tip_joint" type="fixed">
+    <parent link="forearm"/>
+    <child link="arm_tip"/>
+    <origin xyz="${arm_fore} 0 0"/>
+  </joint>
+
+  <!-- limits a bit past 0: Gazebo cannot move a joint that starts exactly at its limit -->
+  <xacro:arm_joint name="arm_turn" parent="base_link" child="arm_base" xyz="${arm_x} 0 ${arm_z}" axis="0 0 -1" lower="${-pi/2}" upper="${pi/2}"/>
+  <xacro:arm_joint name="arm_shoulder" parent="arm_base" child="upper_arm" xyz="0 0 0.14" axis="0 1 0" lower="-0.1" upper="${pi/2}"/>
+  <!-- the forearm folds beside the upper arm, not on top of it -->
+  <xacro:arm_joint name="arm_elbow" parent="upper_arm" child="forearm" xyz="${-arm_up} 0.075 0" axis="0 -1 0" lower="-0.1" upper="3.25"/>
+</robot>
