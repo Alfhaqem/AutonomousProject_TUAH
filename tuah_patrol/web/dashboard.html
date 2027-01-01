@@ -108,7 +108,6 @@ async function send(m){
   catch{say('No connection to the dashboard program')}
 }
 
-// driving: held buttons and keys, sent 10 times a second; the program stops TUAH when this goes silent
 const KEYS={w:'w',a:'a',s:'s',d:'d',arrowup:'w',arrowleft:'a',arrowdown:'s',arrowright:'d'},held=new Set();
 let moving=false,busy=false;
 const show=()=>all('[data-key]').forEach(b=>b.classList.toggle('held',held.has(b.dataset.key)));

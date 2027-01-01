@@ -1,32 +1,24 @@
 <?xml version="1.0"?>
-<!-- TUAH4 campus patrol robot: 4-wheel skid steer. Frame convention: x forward, y left, z up. -->
 <robot name="tuah" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- Wheel geometry measured from the wheel faces in Tuah_Patrol_Robot4.stl (mm in mesh, m here) -->
   <xacro:property name="wheel_r" value="0.30"/>
   <xacro:property name="wheel_w" value="0.30"/>
-  <xacro:property name="track" value="1.36"/>        <!-- left-right wheel centre distance -->
-  <xacro:property name="wheelbase" value="1.785"/>   <!-- front-rear wheel centre distance -->
-  <!-- Camera head (Tuah camera.stl): a block on the roof that pans left/right -->
-  <xacro:property name="cam_x" value="-0.130"/>      <!-- pan axis, block centre (mesh y = +187.5 mm) -->
-  <xacro:property name="cam_z" value="0.744"/>       <!-- block bottom = body roof, 1.044 m - 0.30 axle -->
+  <xacro:property name="track" value="1.36"/>
+  <xacro:property name="wheelbase" value="1.785"/>
+  <xacro:property name="cam_x" value="-0.130"/>
+  <xacro:property name="cam_z" value="0.744"/>
   <xacro:property name="cam_l" value="0.313"/>
   <xacro:property name="cam_w" value="0.288"/>
   <xacro:property name="cam_h" value="0.600"/>
-  <xacro:property name="cam_m" value="10.0"/>        <!-- ESTIMATE -->
-  <!-- Tuah camera.stl was exported 651 mm above its place in Tuah assemble.stl -->
+  <xacro:property name="cam_m" value="10.0"/>
   <xacro:property name="cam_mesh_dz" value="0.651"/>
-  <!-- Mesh wheel centres sit at y = -0.835 and +0.950, so their midpoint is 0.0575 m off the mesh origin -->
   <xacro:property name="mesh_axle_mid" value="0.0575"/>
-  <!-- Mesh front is -Y. +pi/2 turns mesh -Y into robot +X (forward), checked in Gazebo. -->
   <xacro:property name="mesh_yaw" value="${pi/2}"/>
 
-  <!-- Body collision: between the wheels, from axle height to the roof (Tuah body.stl top = 1.045 m) -->
   <xacro:property name="body_l" value="2.6"/>
   <xacro:property name="body_w" value="1.06"/>
-  <xacro:property name="body_h" value="0.745"/>      <!-- 1.045 roof - 0.30 axle -->
+  <xacro:property name="body_h" value="0.745"/>
 
-  <!-- Masses are ESTIMATES: replace with real values when known -->
   <xacro:property name="body_m" value="300.0"/>
   <xacro:property name="wheel_m" value="15.0"/>
 
@@ -39,13 +31,10 @@
   <material name="rim"><color rgba="0.85 0.85 0.85 1"/></material>
   <material name="sensor"><color rgba="0.9 0.3 0.1 1"/></material>
 
-  <!-- Massless root on the ground, so the root link carries no inertia (avoids the KDL warning) -->
   <link name="base_footprint"/>
 
-  <!-- base_link: midpoint between the axles, at axle height -->
   <link name="base_link">
     <visual>
-      <!-- Shift the mesh so its wheel midpoint lands on base_link, and down so its bottom touches the ground -->
       <origin xyz="${-mesh_axle_mid*cos(mesh_yaw+pi/2)} 0 ${-wheel_r}" rpy="0 0 ${mesh_yaw}"/>
       <geometry>
         <mesh filename="file://$(find tuah_description)/meshes/tuah_body.stl" scale="0.001 0.001 0.001"/>
@@ -69,10 +58,6 @@
     <origin xyz="0 0 ${wheel_r}"/>
   </joint>
 
-  <!-- One wheel macro, used four times. rpy -pi/2 lays the cylinder on its side; it spins about its z axis (robot +y).
-       Visual = Tuah wheel.stl, which is the front-left wheel in mesh coordinates (centre 680, -835.2, 300 mm).
-       side = 1 (left) uses it as is; side = -1 (right) turns it 180 deg so its outer face points right
-       (and 180 deg about the axle, so the spokes line up with Tuah assemble.stl). -->
   <xacro:macro name="wheel" params="name x y side">
     <link name="${name}_wheel">
       <visual>
@@ -105,7 +90,6 @@
   <xacro:wheel name="rear_left"   x="${-wheelbase/2}" y="${track/2}" side="1"/>
   <xacro:wheel name="rear_right"  x="${-wheelbase/2}" y="${-track/2}" side="-1"/>
 
-  <!-- Sensor mounts (sensors themselves come in Phase 4) -->
   <link name="lidar_link">
     <visual>
       <geometry><cylinder radius="0.08" length="0.1"/></geometry>
@@ -118,7 +102,6 @@
     <origin xyz="-0.142 0 1.395"/>
   </joint>
 
-  <!-- Depth camera in the nose, 0.4 m above the ground: sees what is too low for the LiDAR on the mast -->
   <link name="depth_camera_link">
     <visual>
       <geometry><box size="0.04 0.16 0.05"/></geometry>
@@ -138,11 +121,8 @@
     <origin xyz="0 0 0.3"/>
   </joint>
 
-  <!-- Camera head: moving joint (brief Tasks 1 and 4). Pans +-90 deg about the vertical axis.
-       Command it by publishing std_msgs/Float64 on /camera_pan, in radians (+ = left). See HOW_TO_RUN.txt. -->
   <link name="camera_head">
     <visual>
-      <!-- Mesh -> robot frame (same yaw and shift as the body), then down cam_mesh_dz, relative to the pan axis -->
       <origin xyz="${-mesh_axle_mid*cos(mesh_yaw+pi/2) - cam_x} 0 ${-wheel_r - cam_mesh_dz - cam_z}" rpy="0 0 ${mesh_yaw}"/>
       <geometry>
         <mesh filename="file://$(find tuah_description)/meshes/tuah_camera.stl" scale="0.001 0.001 0.001"/>
@@ -168,7 +148,6 @@
     <dynamics damping="5.0"/>
   </joint>
 
-  <!-- Camera lens on the front face of the head, so it turns with the head -->
   <link name="camera_link"/>
   <joint name="camera_joint" type="fixed">
     <parent link="camera_head"/>

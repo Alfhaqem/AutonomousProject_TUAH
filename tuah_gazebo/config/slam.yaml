@@ -1,25 +1,20 @@
-# slam_toolbox settings for TUAH
 slam_toolbox:
   ros__parameters:
     use_sim_time: true
 
-    # Your TF frames and LiDAR topic
     odom_frame: odom
     map_frame: map
     base_frame: base_footprint
     scan_topic: /scan
 
-    mode: mapping                 # build a new map
+    mode: mapping
 
-    resolution: 0.2               # 20 cm map cells: fine for a 3 m robot, keeps a 1 km map small
-    max_laser_range: 25.0         # same as the LiDAR (longer hits the ground on the bumps)
+    resolution: 0.2
+    max_laser_range: 25.0
 
-    minimum_travel_distance: 0.5  # add a scan to the map every 0.5 m ...
-    minimum_travel_heading: 0.5   # ... or every 0.5 rad of turning
-    map_update_interval: 5.0      # redraw the map every 5 s
+    minimum_travel_distance: 0.5
+    minimum_travel_heading: 0.5
+    map_update_interval: 5.0
 
-    # Place the scans by wheel odometry instead of scan matching. On this open, bumpy campus the 2D LiDAR
-    # sees only a few walls, and scan matching made the pose worse (tested: 40-60 m error after 700 m,
-    # odometry alone: about 3 m). Loop closing uses the same matching, so it is off too.
     use_scan_matching: false
     do_loop_closing: false

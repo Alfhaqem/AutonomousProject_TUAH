@@ -1,8 +1,3 @@
-"""Turn one recorded patrol into numbers and plots for the report.
-
-Usage: python3 evaluate.py ~/tuah_ws/bags/<run> ~/tuah_ws/logs/<run> ~/tuah_ws/results/<name>
-Writes results.csv and four PNG plots into the results folder.
-"""
 import csv
 import json
 import math
@@ -10,7 +5,7 @@ import os
 import sys
 
 import matplotlib
-matplotlib.use('Agg')       # draw to files, no window
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from nav_msgs.msg import Odometry
 import numpy as np
@@ -20,30 +15,26 @@ from sensor_msgs.msg import Imu, LaserScan
 from std_msgs.msg import String
 
 BAG, LOG, OUT = sys.argv[1:4]
-SPAWN, YAW = (-973.2, -617.4), 0.393        # same as patrol.yaml
-FRONT, SIDE, LIDAR_X = 1.51, 0.85, -0.142   # m, TUAH's outline and LiDAR position
+SPAWN, YAW = (-973.2, -617.4), 0.393
+FRONT, SIDE, LIDAR_X = 1.51, 0.85, -0.142
 ROUTE = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', 'config', 'patrol_route.json')
 BLUE, ORANGE, INK, GREY = '#257de0', '#f47230', '#191919', '#666666'
 
 
-# --- 1. read the bag ---
 def lean(q):
-    """Angle from upright in degrees (roll and pitch together)."""
     return math.degrees(math.acos(max(-1.0, min(1.0, 1 - 2 * (q.x ** 2 + q.y ** 2)))))
 
 
 def gap(scan):
-    """Distance from TUAH's outline to the nearest thing the LiDAR sees."""
     r = np.array(scan.ranges)
     a = scan.angle_min + np.arange(len(r)) * scan.angle_increment
     ok = (r > scan.range_min) & (r < scan.range_max)
     x, y = r[ok] * np.cos(a[ok]) + LIDAR_X, r[ok] * np.sin(a[ok])
     d = np.hypot(np.maximum(abs(x) - FRONT, 0), np.maximum(abs(y) - SIDE, 0))
-    d = d[d > 0]        # points inside the outline are TUAH's own arm when it is up
+    d = d[d > 0]
     return d.min() if len(d) else np.nan
 
 
-# topic -> (message type, keep every n-th message, what to keep)
 TOPICS = {
     '/ground_truth': (Odometry, 1, lambda m: (m.pose.pose.position.x, m.pose.pose.position.y)),
     '/odometry/filtered': (Odometry, 5, lambda m: (m.pose.pose.position.x, m.pose.pose.position.y)),
@@ -55,8 +46,8 @@ reader = rosbag2_py.SequentialReader()
 reader.open(rosbag2_py.StorageOptions(uri=BAG, storage_id='mcap'), rosbag2_py.ConverterOptions('cdr', 'cdr'))
 reader.set_filter(rosbag2_py.StorageFilter(topics=[*TOPICS, '/patrol_status', '/patrol_alert']))
 count = dict.fromkeys(TOPICS, 0)
-rows = {t: [] for t in TOPICS}      # (sim time, values ...)
-wall, status, alerts = [], [], []   # wall = arrival time of each /ground_truth message
+rows = {t: [] for t in TOPICS}
+wall, status, alerts = [], [], []
 while reader.has_next():
     topic, data, arrived = reader.read_next()
     if topic in TOPICS:
@@ -71,11 +62,10 @@ while reader.has_next():
     else:
         text = deserialize_message(data, String).data
         (status if topic == '/patrol_status' else alerts).append((arrived / 1e9, text))
-        if ' | DONE' in text:       # parked after the last lap: would dilute the averages
+        if ' | DONE' in text:
             break
 rows = {t: np.array(r) for t, r in rows.items()}
 
-# --- 2. put everything on the /ground_truth times, in world coordinates ---
 t = rows['/ground_truth'][:, 0]
 truth = rows['/ground_truth'][:, 1:]
 
@@ -87,16 +77,14 @@ def path(topic):
     return np.column_stack([SPAWN[0] + x * c - y * s, SPAWN[1] + x * s + y * c])
 
 
-# /patrol_status has no time stamp: use its arrival time. DRIVING and BLOCKED = 1, standing still on purpose = 0
 state = [text.split(' | ')[2] for _, text in status]
 driving = np.interp(wall, [w for w, _ in status], [s in ('DRIVING', 'BLOCKED') for s in state], left=0) > 0.99
 step = np.hypot(*np.diff(truth, axis=0, prepend=truth[:1]).T)
 km = np.cumsum(step) / 1000
-back = np.searchsorted(t, t - 1.0)      # the sample 1 s earlier
+back = np.searchsorted(t, t - 1.0)
 speed = np.hypot(*(truth - truth[back]).T) / np.maximum(t - t[back], 0.1)
 ekf_error = np.hypot(*(path('/odometry/filtered') - truth).T)
-ekf_error[t < rows['/odometry/filtered'][0, 0]] = np.nan      # nothing recorded from the filter yet
-# no messages for a while (the laptop was asleep): nothing is known about that time
+ekf_error[t < rows['/odometry/filtered'][0, 0]] = np.nan
 gaps_at = np.flatnonzero(np.diff(t) > 1.0)
 for i in gaps_at:
     ekf_error[(t > t[i] - 0.5) & (t < t[i + 1] + 0.5)] = np.nan
@@ -113,18 +101,15 @@ off_route = np.array([np.hypot(*(route - p).T).min() for p in truth[driving]])
 errors = [float(s['error_true_m']) for s in stops]
 laps = max(int(s['lap']) for s in stops)
 
-# longest time TUAH stood still although it should be driving
 still = longest = 0.0
 for d, v, dt in zip(driving, speed, np.diff(t, prepend=t[0])):
     still = still + dt if d and v < 0.05 and dt < 1.0 else 0.0
     longest = max(longest, still)
 
-# where TUAH came closest to something
 gaps = rows['/scan']
 closest = np.nanargmin(gaps[:, 1])
 tight = truth[np.argmin(abs(t - gaps[closest, 0]))]
 
-# --- 3. results table ---
 start = t[np.argmax(km > 0.001)]
 minutes = (float(stops[-1]['time_sim']) - start) / 60
 results = [
@@ -156,7 +141,6 @@ print(f'smallest gap at ({tight[0]:.1f}, {tight[1]:.1f})')
 for when, text in alerts:
     print(f'alert after {when - wall[0]:.0f} s: {text}')
 
-# --- 4. plots ---
 plt.rcParams.update({
     'font.size': 11, 'text.color': INK, 'axes.titlesize': 13, 'axes.titleweight': 'bold', 'axes.titlelocation': 'left',
     'axes.labelcolor': GREY, 'xtick.color': GREY, 'ytick.color': GREY, 'axes.edgecolor': '#c2c2c2',
@@ -176,7 +160,7 @@ ax.plot(*wheels.T, color=ORANGE, lw=2, label='Where the wheels alone say it drov
 for name, i in plan['stops']:
     ax.plot(*route[i], 'o', color=INK, ms=9, mec='white', mew=2)
     ax.annotate(name, route[i], xytext=(8, -16), textcoords='offset points')
-ax.set(title='TUAH follows the route; wheel odometry alone does not' if off_route.max() < 4     # 4 m = off_route_limit
+ax.set(title='TUAH follows the route; wheel odometry alone does not' if off_route.max() < 4
        else 'TUAH leaves the planned route in places', xlabel='East (m)', ylabel='North (m)', aspect='equal')
 ax.margins(0.08)
 ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.1), ncols=3)

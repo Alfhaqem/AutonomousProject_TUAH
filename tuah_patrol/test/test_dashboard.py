@@ -1,4 +1,3 @@
-"""The dashboard must stop TUAH when the page goes silent, and refuse strange numbers."""
 import os
 import time
 
@@ -22,7 +21,7 @@ def node(monkeypatch):
 def test_silent_page_stops_tuah(node):
     assert node.command({'do': 'drive', 'speed': 99, 'turn': 0}) == ''
     node.watch()
-    assert node.sent == [(2.0, 0.0)]            # limited, and still driving
+    assert node.sent == [(2.0, 0.0)]
     node.drive_time = time.monotonic() - 1.0
     node.watch()
     assert node.sent[-1] == (0.0, 0.0) and not node.driving

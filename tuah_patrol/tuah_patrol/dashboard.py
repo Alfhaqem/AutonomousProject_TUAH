@@ -1,4 +1,3 @@
-"""TUAH dashboard: a web page with the sensors, the alerts and manual driving."""
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -20,9 +19,9 @@ from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import Image, Imu, JointState, LaserScan, NavSatFix
 from std_msgs.msg import Float64, String
 
-ARM = ['arm_turn', 'arm_shoulder', 'arm_elbow']       # all at 0 = folded
+ARM = ['arm_turn', 'arm_shoulder', 'arm_elbow']
 ARM_POSES = {'fold': (0.0, 0.0, 0.0), 'behind': (0.0, 1.4, 3.14), 'front': (3.14, 1.4, 3.14)}
-SENSORS = {     # name on the page: topic, message type
+SENSORS = {
     'LiDAR': ('/scan', LaserScan),
     'Depth camera': ('/depth/image_raw', Image),
     'Camera': ('/camera/image_raw', Image),
@@ -33,11 +32,10 @@ SENSORS = {     # name on the page: topic, message type
     'Position (EKF)': ('/odometry/filtered', Odometry),
     'Joints': ('/joint_states', JointState),
 }
-SILENT = 4.0        # s without a message before a sensor counts as silent; a busy computer can pause a camera for 2 s
+SILENT = 4.0
 
 
 def limit(value, most):
-    """Return the value as a number between -most and most; anything strange becomes an error."""
     value = float(value)
     if not math.isfinite(value):
         raise ValueError('not a number')
@@ -45,7 +43,6 @@ def limit(value, most):
 
 
 class Dashboard(Node):
-
     def __init__(self):
         super().__init__('dashboard', automatically_declare_parameters_from_overrides=True)
         share = get_package_share_directory('tuah_patrol')
@@ -56,8 +53,7 @@ class Dashboard(Node):
         self.route = json.dumps({'route': data['route'], 'max_speed': self.p('cruise_speed'), 'stops': [
             [name.split(' (')[0], *data['route'][i]] for name, i in data['stops']]}).encode()
 
-        # the messages stay packed until the page asks for them, so the fast sensors cost almost nothing
-        self.last, self.when = {}, {}           # name -> newest packed message, and when it came
+        self.last, self.when = {}, {}
         self.count, self.hz = dict.fromkeys(SENSORS, 0), dict.fromkeys(SENSORS, 0)
         for name, (topic, kind) in SENSORS.items():
             self.create_subscription(
@@ -66,33 +62,31 @@ class Dashboard(Node):
             LaserScan, '/low_obstacles', lambda raw: self.on_sensor('low', raw), qos_profile_sensor_data, raw=True)
         self.create_subscription(String, '/patrol_status', self.on_status, 10)
         self.create_subscription(String, '/patrol_alert', self.on_alert, 10)
-        self.status = None                      # [lap, stop, state, metres left] from the patrol node
+        self.status = None
         self.alerts = deque(maxlen=30)
-        self.lost = set()                       # sensors that went silent
+        self.lost = set()
         self.bridge = CvBridge()
 
         self.cmd_pub = self.create_publisher(Twist, '/cmd_vel', 10)
         self.mode_pub = self.create_publisher(String, '/patrol_mode', 10)
         self.pan_pub = self.create_publisher(Float64, '/camera_pan', 10)
         self.arm_pubs = [self.create_publisher(Float64, f'/{j}', 10) for j in ARM]
-        self.lock = threading.Lock()            # the page's requests come from other threads
-        self.driving = False                    # a drive command from the page is active
+        self.lock = threading.Lock()
+        self.driving = False
         self.drive_time = 0.0
         self.create_timer(0.1, self.watch)
         self.create_timer(1.0, self.count_up)
 
     def p(self, name):
-        """Read one parameter."""
         return self.get_parameter(name).value
 
-    # --- from ROS ---
     def on_sensor(self, name, raw):
         self.last[name], self.when[name] = raw, time.monotonic()
         if name in self.count:
             self.count[name] += 1
 
     def on_status(self, msg):
-        self.status = msg.data.split(' | ')     # lap 1/5 | to NAME | STATE | N m left
+        self.status = msg.data.split(' | ')
 
     def on_alert(self, msg):
         self.add_alert(*(msg.data.split(' | ') + [''])[:3])
@@ -101,7 +95,6 @@ class Dashboard(Node):
         self.alerts.appendleft({'time': time.strftime('%H:%M:%S'), 'kind': kind, 'text': text, 'where': where})
 
     def count_up(self):
-        """Once a second: messages per second, and an alert when a sensor goes silent."""
         for name in SENSORS:
             self.hz[name], self.count[name] = self.count[name], 0
             if name not in self.when:
@@ -117,12 +110,9 @@ class Dashboard(Node):
         return time.monotonic() - self.when.get(name, -math.inf)
 
     def read(self, name, kind):
-        """Unpack the newest message, or None if the sensor is silent."""
         return deserialize_message(self.last[name], kind) if self.age(name) < SILENT else None
 
-    # --- driving ---
     def patrol_state(self):
-        """State of the patrol node, or None when no patrol node runs."""
         if not self.count_publishers('/patrol_status'):
             return None
         return self.status[2] if self.status else 'STARTING'
@@ -137,17 +127,15 @@ class Dashboard(Node):
         self.cmd_pub.publish(Twist())
 
     def watch(self):
-        """Stop TUAH when the page is silent: closed, crashed, or the key was let go."""
         with self.lock:
             if self.driving and time.monotonic() - self.drive_time > self.p('manual_timeout'):
                 self.halt()
 
     def command(self, msg):
-        """Do what the page asks. Return why not, or an empty string."""
         kind, manual = msg['do'], self.patrol_state() in (None, 'MANUAL')
         with self.lock:
             if kind == 'stop':
-                self.mode_pub.publish(String(data='manual'))    # else the patrol drives on at once
+                self.mode_pub.publish(String(data='manual'))
                 self.halt()
             elif kind == 'mode' and msg['mode'] in ('manual', 'auto'):
                 self.halt()
@@ -166,16 +154,14 @@ class Dashboard(Node):
             elif kind == 'look':
                 self.pan_pub.publish(Float64(data=limit(msg['angle'], 1.57)))
             elif kind == 'arm':
-                self.halt()                                     # the arm only moves while TUAH stands still
+                self.halt()
                 for pub, angle in zip(self.arm_pubs, ARM_POSES[msg['pose']]):
                     pub.publish(Float64(data=angle))
             else:
                 raise ValueError('unknown command')
         return ''
 
-    # --- for the page ---
     def state(self):
-        """Everything the page shows, as one JSON text."""
         text, out = dict.fromkeys(SENSORS, ''), {}
         scan, low = self.read('LiDAR', LaserScan), self.read('low', LaserScan)
         points, low_points = self.points(scan, self.p('lidar_x')), self.points(
@@ -219,7 +205,6 @@ class Dashboard(Node):
 
     @staticmethod
     def points(scan, x0):
-        """Laser distances -> (x, y) from TUAH's centre, up to 15 m away."""
         if scan is None:
             return []
         angles = [scan.angle_min + i * scan.angle_increment for i in range(len(scan.ranges))]
@@ -227,7 +212,6 @@ class Dashboard(Node):
                 for r, a in zip(scan.ranges, angles) if scan.range_min < r < min(scan.range_max, 15.0)]
 
     def picture(self, name):
-        """Newest picture of a camera as JPEG, or None."""
         image = self.read(name, Image)
         if image is None:
             return None
@@ -236,7 +220,6 @@ class Dashboard(Node):
 
 def handler(node):
     class Handler(BaseHTTPRequestHandler):
-
         def answer(self, body, kind='application/json', code=200):
             self.send_response(code)
             self.send_header('Content-Type', kind)
@@ -260,7 +243,6 @@ def handler(node):
                 self.answer(b'{}', code=404)
 
         def do_POST(self):
-            # a page of another site cannot send this type without asking first, and we never allow it
             if self.path != '/command' or self.headers.get('Content-Type') != 'application/json':
                 self.answer(b'{}', code=403)
                 return
@@ -273,13 +255,12 @@ def handler(node):
             self.answer(json.dumps({'why': why}).encode())
 
         def log_message(self, *args):
-            pass                                # one line per picture would fill the terminal
+            pass
 
     return Handler
 
 
 def main(args=None):
-    # we handle Ctrl+C ourselves, so there is still time to stop TUAH
     rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
     node = Dashboard()
     host, port = node.p('dashboard_host'), node.p('dashboard_port')

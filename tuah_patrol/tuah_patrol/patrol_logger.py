@@ -1,4 +1,3 @@
-"""TUAH patrol logger: writes one CSV row and saves photos at every checkpoint."""
 import csv
 import json
 import math
@@ -19,24 +18,22 @@ from std_msgs.msg import Float64, String
 
 
 class PatrolLogger(Node):
-
     def __init__(self):
         super().__init__('patrol_logger', automatically_declare_parameters_from_overrides=True)
         path = os.path.join(get_package_share_directory('tuah_patrol'), 'config', self.p('route_file'))
         with open(path) as f:
             data = json.load(f)
-        # name -> (checkpoint number, x, y) in world coordinates
         self.targets = {name: (n, *data['route'][i]) for n, (name, i) in enumerate(data['stops'], 1)}
         self.folder = os.path.join(os.path.expanduser(self.p('log_dir')), time.strftime('%Y-%m-%d_%H-%M-%S'))
         self.bridge = CvBridge()
-        self.odom = {}          # topic -> its last message
-        self.pan = None         # where the camera should point
-        self.camera = None      # where the camera points now
-        self.row = None         # the CSV row of the stop TUAH is at; None while driving
-        self.photos = {}        # left / right / ahead / behind -> file name
+        self.odom = {}
+        self.pan = None
+        self.camera = None
+        self.row = None
+        self.photos = {}
         self.state = ''
-        self.arm = None         # (turn, shoulder, elbow) now
-        self.blocked_photo = False      # one photo from above per time the road is blocked
+        self.arm = None
+        self.blocked_photo = False
 
         for topic in ('/ground_truth', '/odometry/filtered', '/odom'):
             self.create_subscription(Odometry, topic, lambda msg, t=topic: self.odom.update({t: msg}), 10)
@@ -48,7 +45,6 @@ class PatrolLogger(Node):
         self.get_logger().info(f'logging to {self.folder}')
 
     def p(self, name):
-        """Read one parameter."""
         return self.get_parameter(name).value
 
     def on_pan(self, msg):
@@ -60,8 +56,7 @@ class PatrolLogger(Node):
             self.arm = [msg.position[msg.name.index(f'arm_{j}_joint')] for j in ('turn', 'shoulder', 'elbow')]
 
     def on_status(self, msg):
-        """Start a row when TUAH arrives, save it when TUAH leaves."""
-        lap, name, state, _ = msg.data.split(' | ')     # lap 1/5 | to NAME | STATE | N m left
+        lap, name, state, _ = msg.data.split(' | ')
         self.state = state
         if state != 'BLOCKED':
             self.blocked_photo = False
@@ -76,7 +71,7 @@ class PatrolLogger(Node):
     def start_row(self, lap, name):
         number, tx, ty = self.targets[name]
         truth = self.odom['/ground_truth']
-        x, y = truth.pose.pose.position.x, truth.pose.pose.position.y   # already world coordinates
+        x, y = truth.pose.pose.position.x, truth.pose.pose.position.y
         ekf = self.to_world(self.odom['/odometry/filtered'])
         stamp = truth.header.stamp
         self.photos = {}
@@ -93,13 +88,11 @@ class PatrolLogger(Node):
         }
 
     def to_world(self, msg):
-        """Odom frame -> world coordinates."""
         x, y = msg.pose.pose.position.x, msg.pose.pose.position.y
         c, s = math.cos(self.p('spawn_yaw')), math.sin(self.p('spawn_yaw'))
         return self.p('spawn_x') + x * c - y * s, self.p('spawn_y') + x * s + y * c
 
     def on_image(self, msg):
-        """Take one photo per look angle, once the camera has finished turning."""
         if self.row is None or self.pan is None or self.camera is None or abs(self.camera - self.pan) > 0.05:
             return
         side = 'left' if self.pan > 0.1 else 'right' if self.pan < -0.1 else 'ahead'
@@ -115,7 +108,6 @@ class PatrolLogger(Node):
         return cv2.imwrite(os.path.join(self.folder, 'photos', file), self.bridge.imgmsg_to_cv2(msg, 'bgr8'))
 
     def on_arm_image(self, msg):
-        """Take a photo from above once the arm is up: behind TUAH at a stop, over the obstacle when blocked."""
         if self.arm is None or self.arm[1] < 1.35 or self.arm[2] < 3.09:
             return
         if self.row is not None and abs(self.arm[0]) < 0.05:
@@ -133,14 +125,13 @@ class PatrolLogger(Node):
         os.makedirs(self.folder, exist_ok=True)
         with open(os.path.join(self.folder, 'checkpoints.csv'), 'a', newline='') as f:
             writer = csv.DictWriter(f, row)
-            if f.tell() == 0:       # new file: column names first
+            if f.tell() == 0:
                 writer.writeheader()
             writer.writerow(row)
         self.get_logger().info(f"saved {row['name']}: {row['error_true_m']} m off, {len(self.photos)} photos")
 
 
 def main(args=None):
-    # we handle Ctrl+C ourselves, so a row that is not saved yet is not lost
     rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
     node = PatrolLogger()
     try:
@@ -148,7 +139,7 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
-        signal.signal(signal.SIGINT, signal.SIG_IGN)    # ros2 launch sends Ctrl+C twice: finish the first
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
         node.save_row()
         node.destroy_node()
         rclpy.try_shutdown()

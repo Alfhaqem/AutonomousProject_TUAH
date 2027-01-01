@@ -1,17 +1,12 @@
 <?xml version="1.0"?>
-<!-- Arm on the roof behind the camera head: turn, shoulder, elbow. All angles 0 = folded on the roof.
-     It lifts the inspection camera at its tip to 2.5 m, to look behind TUAH or over something on the road.
-     Command: std_msgs/Float64 in radians on /arm_turn (+ = left), /arm_shoulder (+ = up), /arm_elbow (3.14 = straight).
-     The LiDAR looks over the folded arm. Raised higher than 0.65 m above the roof, the arm is in its view. -->
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
   <xacro:property name="arm_x" value="-0.55"/>
-  <xacro:property name="arm_z" value="0.744"/>       <!-- body roof -->
-  <xacro:property name="arm_up" value="0.70"/>       <!-- upper arm, shoulder to elbow -->
-  <xacro:property name="arm_fore" value="0.62"/>     <!-- forearm, elbow to tip -->
+  <xacro:property name="arm_z" value="0.744"/>
+  <xacro:property name="arm_up" value="0.70"/>
+  <xacro:property name="arm_fore" value="0.62"/>
 
   <material name="arm"><color rgba="0.95 0.7 0.1 1"/></material>
 
-  <!-- One bar along x from its joint, with a round joint cover. dir = 1 forward, -1 backward. Masses are ESTIMATES -->
   <xacro:macro name="arm_bar" params="name length dir m">
     <link name="${name}">
       <visual>
@@ -77,7 +72,6 @@
   <xacro:arm_bar name="upper_arm" length="${arm_up}" dir="-1" m="2.0"/>
   <xacro:arm_bar name="forearm" length="${arm_fore}" dir="1" m="1.5"/>
 
-  <!-- Inspection camera. It looks sideways out of the forearm: backwards when the arm is up and arm_turn is 0 -->
   <link name="arm_camera_link">
     <visual>
       <geometry><box size="0.07 0.09 0.07"/></geometry>
@@ -110,9 +104,7 @@
     </sensor>
   </gazebo>
 
-  <!-- limits a bit past 0: Gazebo cannot move a joint that starts exactly at its limit -->
   <xacro:arm_joint name="arm_turn" parent="base_link" child="arm_base" xyz="${arm_x} 0 ${arm_z}" axis="0 0 -1" lower="-3.2" upper="3.2"/>
   <xacro:arm_joint name="arm_shoulder" parent="arm_base" child="upper_arm" xyz="0 0 0.14" axis="0 1 0" lower="-0.1" upper="${pi/2}"/>
-  <!-- the forearm folds beside the upper arm, not on top of it -->
   <xacro:arm_joint name="arm_elbow" parent="upper_arm" child="forearm" xyz="${-arm_up} 0.075 0" axis="0 -1 0" lower="-0.1" upper="3.25"/>
 </robot>

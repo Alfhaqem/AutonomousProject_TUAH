@@ -1,16 +1,12 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-  <!-- Gazebo plugin: turns cmd_vel into wheel speeds -->
   <gazebo>
     <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
       <left_joint>front_left_wheel_joint</left_joint>
       <left_joint>rear_left_wheel_joint</left_joint>
       <right_joint>front_right_wheel_joint</right_joint>
       <right_joint>rear_right_wheel_joint</right_joint>
-      <!-- Skid steer slips when turning, so it turns as if the wheels were ~18% further apart.
-           Measured in Gazebo: with 1.18 x track, odometry turn = real turn (3.41 vs 3.41 rad; rechecked
-           with the camera-head body: 3.37-3.48 real vs 3.45 odometry, within run-to-run noise). -->
       <wheel_separation>${track * 1.18}</wheel_separation>
       <wheel_radius>${wheel_r}</wheel_radius>
       <topic>cmd_vel</topic>
@@ -23,7 +19,6 @@
     </plugin>
   </gazebo>
 
-  <!-- Gazebo plugin: TUAH's true position in the world. For logs and tests only, TUAH never drives with it -->
   <gazebo>
     <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
       <odom_frame>world</odom_frame>
@@ -34,21 +29,17 @@
     </plugin>
   </gazebo>
 
-  <!-- Gazebo plugin: publishes wheel angles so RViz can spin the wheels -->
   <gazebo>
     <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
       <topic>joint_states</topic>
     </plugin>
   </gazebo>
   
-  <!-- Wheel friction: low grip along the axle (sideways), high grip when rolling, so skid steer can turn.
-       fdir1 = direction of mu1, in the wheel's own frame (z = axle). Without it Gazebo picks the
-       direction itself and TUAH turned only 0.3-1.8 rad of 3, depending on its heading. -->
   <xacro:macro name="wheel_friction" params="name">
     <gazebo reference="${name}_wheel">
       <fdir1>0 0 1</fdir1>
-      <mu1>0.2</mu1>   <!-- sideways (along the axle) -->
-      <mu2>1.0</mu2>   <!-- rolling direction -->
+      <mu1>0.2</mu1>
+      <mu2>1.0</mu2>
     </gazebo>
   </xacro:macro>
 
@@ -57,7 +48,6 @@
   <xacro:wheel_friction name="rear_left"/>
   <xacro:wheel_friction name="rear_right"/>
 
-  <!-- LiDAR on top of the mast: 360 deg, 720 rays, 10 Hz, 0.3-25 m -->
   <gazebo reference="lidar_link">
     <sensor name="lidar" type="gpu_lidar">
       <topic>scan</topic>
@@ -88,7 +78,6 @@
     </sensor>
   </gazebo>
 
-  <!-- Depth camera in the nose: 160x100, 87 deg view, 10 Hz, 0.2-6 m. Each pixel is a distance in metres -->
   <gazebo reference="depth_camera_link">
     <sensor name="depth_camera" type="depth_camera">
       <topic>depth/image_raw</topic>
@@ -115,7 +104,6 @@
     </sensor>
   </gazebo>
 
-  <!-- Patrol camera on the mast bulge: 640x480, 80 deg view, 15 Hz -->
   <gazebo reference="camera_link">
     <sensor name="camera" type="camera">
       <topic>camera/image_raw</topic>
@@ -138,7 +126,6 @@
     </sensor>
   </gazebo>
 
-  <!-- RTK GPS: 10 Hz, 2 cm noise. Gazebo wants the noise in degrees: 0.02 m / 111 000 m per degree -->
   <gazebo reference="base_link">
     <sensor name="gps" type="navsat">
       <topic>gps/fix</topic>
@@ -157,7 +144,6 @@
     </sensor>
   </gazebo>
 
-  <!-- IMU: 100 Hz -->
   <gazebo reference="imu_link">
     <sensor name="imu" type="imu">
       <topic>imu</topic>

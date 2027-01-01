@@ -1,6 +1,3 @@
-"""Download building outlines (Google/Microsoft/OSM via Overture Maps) for the whole campus (map_campus.osm area).
-Run once from TUAH_Project/blender with internet:  pip install duckdb && python3 fetch_overture.py
-Writes overture_buildings.geojson, which build_campus.py reads."""
 import duckdb, time, json
 t=time.time()
 con=duckdb.connect()

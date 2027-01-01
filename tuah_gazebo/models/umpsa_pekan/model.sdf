@@ -1,6 +1,4 @@
 <?xml version="1.0"?>
-<!-- UMPSA Pekan campus, built in Blender from map.osm (blender/build_campus.py).
-     Origin = road by Pusat Keselamatan; x east, y north. -->
 <sdf version="1.8">
   <model name="umpsa_pekan">
     <static>true</static>
@@ -12,7 +10,6 @@
       <collision name="ground_collision">
         <geometry><mesh><uri>model://umpsa_pekan/meshes/ground.stl</uri></mesh></geometry>
       </collision>
-      <!-- Roads and water are visual only: wheels roll on the ground collision just underneath -->
       <visual name="roads_visual">
         <geometry><mesh><uri>model://umpsa_pekan/meshes/roads.obj</uri></mesh></geometry>
       </visual>

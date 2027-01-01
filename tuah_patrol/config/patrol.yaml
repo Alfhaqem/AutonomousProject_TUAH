@@ -1,99 +1,86 @@
-/**:                             # every tuah_patrol node gets these
+/**:
   ros__parameters:
-    mode: follow_route           # or nav2
-    route_file: patrol_route.json  # in the package's config folder
-    spawn_x: -973.2              # world coordinates, same as gazebo.launch.py
+    mode: follow_route
+    route_file: patrol_route.json
+    spawn_x: -973.2
     spawn_y: -617.4
     spawn_yaw: 0.393
-    laps: 1                      # full loops, 1 or more
-    cruise_speed: 2.0            # m/s on straight road; at 2.8 TUAH can climb the kerb before Canselori
-    turn_speed: 0.6              # m/s before a sharp bend
-    lookahead: 4.0               # m, pure pursuit
-    arrive_tolerance: 0.4        # m, "at the checkpoint"
-    stop_gap: 2.0                # m, bumper to obstacle
-    bumper_from_lidar: 1.65      # m
-    half_width: 0.85             # m
-    side_margin: 0.3             # m
-    resume_after: 2.0            # s the road must stay clear
-    look_angles: [1.2, -1.2, 0.0]  # rad: left, right, ahead
-    look_time: 4.0               # s per angle
-    # arm at the same time as each look angle: turn, shoulder, elbow (rad). Its camera looks behind TUAH, then it folds
+    laps: 1
+    cruise_speed: 2.0
+    turn_speed: 0.6
+    lookahead: 4.0
+    arrive_tolerance: 0.4
+    stop_gap: 2.0
+    bumper_from_lidar: 1.65
+    half_width: 0.85
+    side_margin: 0.3
+    resume_after: 2.0
+    look_angles: [1.2, -1.2, 0.0]
+    look_time: 4.0
     arm_poses: [0.0, 1.4, 3.14,  0.0, 1.4, 3.14,  0.0, 0.0, 0.0]
-    # when the road stays blocked: up, turn to the front to look over the obstacle, turn back, fold
     arm_over: [0.0, 1.4, 3.14,  3.14, 1.4, 3.14,  0.0, 1.4, 3.14,  0.0, 0.0, 0.0]
-    arm_over_after: 10.0         # s BLOCKED before the arm goes up
-    arm_timeout: 20.0            # s to wait for the arm to fold before driving on anyway
+    arm_over_after: 10.0
+    arm_timeout: 20.0
     
-    resume_limit: 3.0            # m from the route, after manual driving the patrol only goes on closer than this
+    resume_limit: 3.0
 
-    # dashboard
-    dashboard_host: 127.0.0.1    # only this computer; 0.0.0.0 = everyone on the network can drive TUAH
+    dashboard_host: 127.0.0.1
     dashboard_port: 8080
-    manual_timeout: 0.5          # s without a drive command from the page before TUAH stops
+    manual_timeout: 0.5
 
-    # patrol_logger
-    log_dir: ~/tuah_ws/logs      # one new folder per run
+    log_dir: ~/tuah_ws/logs
 
-    # route_markers
-    name_height: 15.0            # m above the road
-    name_size: 20.0              # m, big enough to read with the whole campus in view
+    name_height: 15.0
+    name_size: 20.0
 
-    # patrol_alerts
-    blocked_time: 10.0           # s standing still while it should be driving
-    off_route_limit: 4.0         # m from the route
-    tilt_limit: 10.0             # degrees, the ground along the route is 4.3 at most
-    alert_cooldown: 30.0         # s before the same alert is sent again
+    blocked_time: 10.0
+    off_route_limit: 4.0
+    tilt_limit: 10.0
+    alert_cooldown: 30.0
     
-    # people_detector (photos go to log_dir/people)
-    people_period: 1.0           # s between two checked images
-    people_zoom: 2.0             # makes the image bigger, so people farther away are found
-    people_score: 1.2            # how sure the detector must be: kerbs reached 1.03, people 1.44 or more
-    people_height: 1.3           # m, smaller things are not people (road markings look like legs)
-    camera_height: 1.5           # m above the road
-    people_images: 2             # images in a row that must show a person
+    people_period: 1.0
+    people_zoom: 2.0
+    people_score: 1.2
+    people_height: 1.3
+    camera_height: 1.5
+    people_images: 2
 
-    # random_people (only with people:=true)
-    walker_gap: [100.0, 400.0]   # m that TUAH drives between two people
-    walker_speed: [1.1, 1.4]     # m/s
-    walker_ahead: 12.0           # m in front of TUAH
-    walker_side: 4.5             # m beside the lane, where the person starts and ends
-    walker_stop_gap: 30.0        # m from a checkpoint, no people closer than this
+    walker_gap: [100.0, 400.0]
+    walker_speed: [1.1, 1.4]
+    walker_ahead: 12.0
+    walker_side: 4.5
+    walker_stop_gap: 30.0
 
-    # pure pursuit
-    lookahead_bend: 3.0          # m, in a bend (shorter = cuts the corner less)
-    bend_distance: 15.0          # m, how far ahead to look for bends
-    bend_angle: 0.5              # rad, a bend sharper than this needs turn_speed
-    bend_done: 0.25              # rad, TUAH stays slow until its nose is this close to the route's direction
-    turn_start: 1.2              # rad, target further to the side than this: turn on the spot
-    turn_start_bend: 0.8         # rad, the same while TUAH is still finishing a sharp bend
-    turn_end: 0.2                # rad, ... until TUAH faces it this well
-    turn_rate: 0.6               # rad/s on the spot
-    slow_distance: 10.0          # m before a stop to start slowing down
-    creep_speed: 0.3             # m/s, slowest approach
-    data_timeout: 1.0            # s without a position or LiDAR message: stop
+    lookahead_bend: 3.0
+    bend_distance: 15.0
+    bend_angle: 0.5
+    bend_done: 0.25
+    turn_start: 1.2
+    turn_start_bend: 0.8
+    turn_end: 0.2
+    turn_rate: 0.6
+    slow_distance: 10.0
+    creep_speed: 0.3
+    data_timeout: 1.0
 
-    # obstacle stop
-    lidar_x: -0.142              # m, LiDAR is this far behind TUAH's centre
-    braking: 1.0                 # m/s2, assumed when stopping for an obstacle
+    lidar_x: -0.142
+    braking: 1.0
 
-    # depth camera in the nose, for things the LiDAR on the mast looks over
-    low_from_lidar: 1.662        # m, it is this far ahead of the LiDAR
-    low_view: 1.518              # rad, how wide the depth camera sees (tuah.gazebo.xacro)
-    low_look: 6.0                # m
-    low_height: 0.25             # m, lower things are ignored (the kerbs are 0.15 m high)
-    low_side: 0.1                # m beside TUAH that must be free (small: the dividers are close to the lane)
-    road_edge: 1.1               # m from the lane to the nearest divider or kerb
+    low_from_lidar: 1.662
+    low_view: 1.518
+    low_look: 6.0
+    low_height: 0.25
+    low_side: 0.1
+    road_edge: 1.1
 
-    # going around an obstacle (follow_route mode; Nav2 does this by itself)
-    pass_look: 12.0              # m, look this far ahead for something in the lane
-    pass_wait: 1.0               # s it must stand there before TUAH goes around it
-    pass_still: 0.3              # m, if it moves more than this in that time, TUAH waits for it
-    pass_min: 2.5                # m from the bumper, closer than this TUAH waits and does not go around it
-    pass_gap: 0.6                # m between TUAH's side and the obstacle
-    pass_after: 4.0              # m to stay beside the lane after the obstacle
-    pass_ramps: [8.0, 6.0, 4.0, 3.0]  # m to move over, longest that fits first
-    pass_speed: 1.0              # m/s while going around
-    pass_lookahead: 2.0          # m, short, so TUAH does not cut the corner into the obstacle
+    pass_look: 12.0
+    pass_wait: 1.0
+    pass_still: 0.3
+    pass_min: 2.5
+    pass_gap: 0.6
+    pass_after: 4.0
+    pass_ramps: [8.0, 6.0, 4.0, 3.0]
+    pass_speed: 1.0
+    pass_lookahead: 2.0
 
-    # nav2 mode
-    nav2_retry: 5.0              # s to wait before sending a failed goal again
+    nav2_retry: 5.0
